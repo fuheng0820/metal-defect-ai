@@ -46,6 +46,17 @@ It does not require raw GC10 or Severstal datasets for display. It does not requ
 
 ## Page Structure
 
+The current navigation order is:
+
+```text
+Dashboard
+Upload & Analyze
+Sample Gallery
+Inspection Report
+Demo Script
+Model & Limitations
+```
+
 ### Dashboard
 
 Shows:
@@ -61,6 +72,41 @@ low / medium / high risk distribution
 ```
 
 This page is designed for a quick reviewer-facing overview of the prototype.
+
+### Upload & Analyze
+
+Shows:
+
+```text
+image upload entry
+uploaded file name
+uploaded image width and height
+uploaded image format
+uploaded original image preview
+local GC10 detector checkpoint status
+local Severstal segmenter checkpoint status
+analysis status placeholder
+```
+
+This page checks local readiness for future real-time inference. It does not run inference in the current phase.
+
+Model checkpoint paths checked:
+
+```text
+results/gc10_yolo_baseline/train/weights/best.pt
+results/severstal_segmentation_baseline/train/best_model.pt
+```
+
+Current behavior:
+
+```text
+does not generate detection boxes
+does not generate segmentation masks
+does not generate risk levels
+does not generate material explanations
+does not use random placeholder results
+does not ask an LLM to judge uploaded image defects
+```
 
 ### Sample Gallery
 
@@ -111,6 +157,20 @@ current system boundaries
 ```
 
 The page states that the current prototype is for auxiliary inspection and review prioritization, not final enterprise acceptance decisions.
+
+### Demo Script
+
+Shows a reviewer-facing presentation flow:
+
+```text
+Step 1: project positioning
+Step 2: model result display
+Step 3: single-sample inspection report
+Step 4: Markdown report export
+Step 5: system boundaries
+```
+
+This page is designed for competition defense and live demonstration. It organizes the existing pages into a concise walkthrough without enabling new inference or modifying results.
 
 ## Current Metrics Displayed
 
@@ -167,6 +227,150 @@ empty report CSV
 ```
 
 In each case, it shows a clear message and keeps the interface running.
+
+## Phase 2: Upload & Analyze Entry
+
+Phase 2 adds a user-facing upload entry for product interaction demonstration.
+
+Implemented:
+
+```text
+single-image upload
+image preview and metadata display
+local model-weight availability check
+clear status message for missing, partial, or complete local checkpoint availability
+explicit placeholder analysis status
+```
+
+Not implemented in this phase:
+
+```text
+real-time defect detection
+real-time segmentation
+real-time risk scoring
+real-time inspection report generation
+```
+
+The page is intentionally conservative. It avoids creating unverified predictions from uploaded images. A later inference phase can connect true local inference once the project explicitly starts a new milestone for model loading, preprocessing, prediction, and report generation.
+
+## Phase 3: Markdown Report Export
+
+Phase 3 adds single-sample Markdown report export from the `Inspection Report` page.
+
+Implemented:
+
+```text
+selected image_id report export
+Markdown content assembled from the selected inspection_report.csv row
+quantification metrics
+risk level and risk reason
+material_interpretation
+process_risk_hint
+reinspection_suggestion
+boundary statement
+source file path notes
+safe Markdown filename generation
+```
+
+The exported report is generated from structured quantification fields and existing rule-based report fields. It does not call a model, does not ask an LLM to create new material conclusions, and does not modify result files.
+
+Current boundaries:
+
+```text
+not a PDF export
+not an industrial acceptance or rejection report
+not a material performance prediction
+not deterministic process tracing
+not a replacement for enterprise quality decisions
+```
+
+This export is intended as a portable review artifact for competition demonstration and offline inspection-result communication.
+
+## Phase 4: Demo Script and Presentation Workflow
+
+Phase 4 adds competition presentation packaging.
+
+Implemented:
+
+```text
+Demo Script page
+five-step defense walkthrough
+Dashboard recommended presentation route
+Inspection Report recommended sample ids
+medium-risk sample priority
+low-risk comparison sample
+```
+
+The recommended sample logic reads only `inspection_report.csv`:
+
+```text
+prefer a medium risk sample
+if no medium sample exists, use the highest risk_score sample
+also show a low risk sample for comparison when available
+```
+
+Current boundaries:
+
+```text
+real-time inference is still disabled
+uploaded images are not analyzed by a model
+no new predictions are generated
+no risk scores are recalculated
+no result files are modified
+```
+
+The system remains an offline results presentation and auxiliary inspection-report demonstration built from already generated samples and reports.
+
+## Phase 5: Stability Freeze and Presentation Readiness
+
+Phase 5 freezes the current competition-facing MVP as `Competition MVP v1.0`.
+
+Included in v1.0:
+
+```text
+Dashboard overview
+Upload & Analyze entry
+Sample Gallery
+Inspection Report
+single-sample Markdown report export
+Demo Script presentation workflow
+Model & Limitations boundary page
+health check script
+demo script document
+```
+
+Stability checks:
+
+```text
+core app files exist
+service files exist
+required result folders exist
+inspection_report.csv can be read
+required inspection_report.csv fields are present
+```
+
+Current boundaries:
+
+```text
+real-time inference remains disabled
+uploaded images are not analyzed by a model
+no new predictions are generated
+no model checkpoints are modified
+no result CSV files are modified
+no risk scoring formula is changed
+```
+
+Future industrialization needs:
+
+```text
+model inference service
+standardized image preprocessing
+enterprise data calibration
+expert review labels
+enterprise quality inspection conclusions
+image scale, ruler, or imaging-resolution calibration
+deployment monitoring and audit trail
+```
 
 ## Future Upgrade Directions
 

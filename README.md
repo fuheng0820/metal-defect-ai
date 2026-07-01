@@ -144,9 +144,83 @@ results/severstal_segmentation_baseline/predictions/
 页面结构：
 
 - Dashboard：展示项目定位、GC10 指标、Severstal 指标、报告样例数量和风险分布。
+- Upload & Analyze：支持上传金属表面图片预览，并自动检查本地检测/分割模型权重是否存在。
 - Sample Gallery：展示 GC10 检测样例和 Severstal 分割样例。
 - Inspection Report：按 `image_id` 展示原图、真实 mask、预测 mask、overlay、量化指标、风险等级、材料解释、工艺风险提示和复检建议。
+- Demo Script：提供比赛答辩推荐演示流程。
 - Model & Limitations：展示模型指标、适用边界和当前系统限制。
+
+Upload & Analyze 当前边界：
+
+- 支持 `jpg`、`jpeg`、`png`、`bmp`、`tif`、`tiff` 图片上传预览。
+- 显示上传文件名、图像尺寸、图像格式和原图预览。
+- 自动检查本地模型权重：
+  - `results/gc10_yolo_baseline/train/weights/best.pt`
+  - `results/severstal_segmentation_baseline/train/best_model.pt`
+- 当前阶段不伪造实时推理结果。
+- 当前阶段不生成检测框、分割 mask、风险等级或材料解释。
+- 完整流程展示仍基于已生成样例。
+- 后续可在本地权重存在时接入真实推理流程。
+
+### 报告导出
+
+在 `Inspection Report` 页面选择一个 Severstal `image_id` 后，可以下载该样品对应的 Markdown 辅助质检报告。
+
+导出说明：
+
+- 报告来自已有 `results/severstal_segmentation_baseline/inspection_report.csv`。
+- 报告包含量化指标、风险等级、主要风险来源、材料解释、工艺风险提示、复检建议和边界声明。
+- 导出过程不重新训练模型。
+- 导出过程不重新生成预测。
+- 导出过程不修改 `risk_score.csv`、`inspection_report.csv` 或其他结果文件。
+- 当前导出为 Markdown，不生成 PDF。
+
+### 比赛演示路线
+
+现场答辩建议按以下顺序展示：
+
+1. Dashboard 看系统总览、关键指标和风险分布。
+2. Sample Gallery 看 GC10 检测样例和 Severstal 分割样例。
+3. Inspection Report 看单样品质检报告，优先选择推荐展示样品。
+4. 下载 Markdown 报告，用于说明结果归档和人工复核流程。
+5. Model & Limitations 说明系统边界，包括不作为企业最终接收或拒收依据、不进行材料性能推断、不做确定性工艺追溯。
+
+## Competition MVP v1.0
+
+当前版本冻结为比赛展示版 `Competition MVP v1.0`。该版本定位为离线结果展示和报告生成版本，实时推理流程尚未启用。
+
+当前功能：
+
+- Dashboard：展示系统总览、核心指标、风险分布和推荐演示路线。
+- Upload & Analyze：支持上传图片预览和本地模型权重状态检查，但不生成实时推理结果。
+- Sample Gallery：展示已有 GC10 检测样例和 Severstal 分割样例。
+- Inspection Report：展示单样品质检报告，并支持 Markdown 报告下载。
+- Demo Script：提供比赛答辩演示流程。
+- Model & Limitations：说明模型指标、系统边界和后续工业化条件。
+
+推荐演示路线：
+
+```text
+Dashboard -> Demo Script -> Upload & Analyze -> Sample Gallery -> Inspection Report -> 导出报告 -> Model & Limitations
+```
+
+健康检查：
+
+```powershell
+python scripts/health_check.py
+```
+
+启动 Demo：
+
+```powershell
+streamlit run app/streamlit_app.py
+```
+
+如果端口被占用：
+
+```powershell
+streamlit run app/streamlit_app.py --server.port 8502
+```
 
 MVP 边界：
 
