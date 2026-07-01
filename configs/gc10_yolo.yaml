@@ -1,0 +1,19 @@
+# GC10-DET YOLOv8 data config.
+# Paths are relative and contain no machine-specific absolute path.
+
+path: data/gc10-det
+train: train/images
+val: val/images
+test: test/images
+
+names:
+  0: punching_hole
+  1: welding_line
+  2: crescent_gap
+  3: water_spot
+  4: oil_spot
+  5: silk_spot
+  6: inclusion
+  7: rolled_pit
+  8: crease
+  9: waist_folding

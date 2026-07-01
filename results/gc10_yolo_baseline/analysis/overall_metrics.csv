@@ -1,0 +1,5 @@
+metric,value
+test_ultralytics_precision_macro,0.671867
+test_ultralytics_recall_macro,0.615992
+test_ultralytics_mAP50_macro,0.637470
+test_ultralytics_mAP50_95_macro,0.308197

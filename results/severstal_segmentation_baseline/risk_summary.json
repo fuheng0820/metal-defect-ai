@@ -1,0 +1,18 @@
+{
+  "total_count": 20,
+  "low_count": 18,
+  "medium_count": 2,
+  "high_count": 0,
+  "low_ratio": 0.9,
+  "medium_ratio": 0.1,
+  "high_ratio": 0.0,
+  "scoring_formula": "risk_score = 0.45 * norm_area_ratio + 0.25 * norm_component_count + 0.20 * norm_elongation_ratio + 0.10 * norm_max_component_area",
+  "notes": [
+    "Current risk score is a heuristic auxiliary ranking for review prioritization.",
+    "It is not an industrial acceptance or rejection standard.",
+    "Severstal defect labels are anonymous defect_1 to defect_4.",
+    "No real mechanical performance, corrosion, fatigue, or enterprise QA conclusion is introduced.",
+    "All geometry parameters are derived from predicted masks.",
+    "Size units are pixels at the 256x512 model output scale."
+  ]
+}

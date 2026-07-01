@@ -1,0 +1,35 @@
+# Python cache and local environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# Local notebooks and editor state
+.ipynb_checkpoints/
+.vscode/
+.idea/
+
+# Raw datasets are not committed to GitHub.
+# Put local datasets under data/ following the README.
+data/
+
+# Model checkpoints and downloaded weights
+*.pt
+*.pth
+*.onnx
+*.engine
+*.ckpt
+models/
+
+# Training runtime directories and transient logs
+runs/
+logs/
+*.log
+
+# OS files
+Thumbs.db
+.DS_Store
