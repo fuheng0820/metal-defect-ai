@@ -4,7 +4,7 @@
 
 本项目是面向金属材料表面质检的 AI 原型系统，目标是验证“缺陷检测、像素级分割、几何量化、启发式风险评分、材料解释与辅助质检报告”这一端到端流程的可行性。
 
-当前系统用于辅助质检和复检优先级排序，不等同于工业判废系统，不做材料性能预测，也不做确定性工艺追溯。
+当前系统用于辅助质检和复检优先级排序，不作为企业最终接收或拒收依据，不进行材料性能推断，也不做确定性工艺追溯。
 
 ## 系统功能
 
@@ -116,6 +116,48 @@ streamlit run app/streamlit_app.py
 
 Demo 只读取已有结果，不训练模型，不生成新预测，不重新生成 CSV。
 
+## Commercial MVP Demo
+
+当前 Streamlit 入口已升级为比赛展示用的商业级 MVP 界面，标题为 `MaterialInspect AI`。
+
+运行方式：
+
+```powershell
+pip install streamlit pandas pillow
+streamlit run app/streamlit_app.py
+```
+
+如果 `streamlit` 命令不可用，可使用：
+
+```powershell
+python -m streamlit run app/streamlit_app.py
+```
+
+该 MVP 不需要原始数据集和模型权重即可展示已保存的 `results/` 样例。它只读取：
+
+```text
+results/gc10_yolo_baseline/predictions/
+results/severstal_segmentation_baseline/inspection_report.csv
+results/severstal_segmentation_baseline/predictions/
+```
+
+页面结构：
+
+- Dashboard：展示项目定位、GC10 指标、Severstal 指标、报告样例数量和风险分布。
+- Sample Gallery：展示 GC10 检测样例和 Severstal 分割样例。
+- Inspection Report：按 `image_id` 展示原图、真实 mask、预测 mask、overlay、量化指标、风险等级、材料解释、工艺风险提示和复检建议。
+- Model & Limitations：展示模型指标、适用边界和当前系统限制。
+
+MVP 边界：
+
+- 不训练模型。
+- 不修改 `.pt` 权重。
+- 不重新生成 `risk_score.csv` 或 `inspection_report.csv`。
+- 不改变已有风险评分公式。
+- 不作为企业最终接收或拒收依据。
+- 不进行材料性能推断。
+- 不进行确定性工艺追溯。
+
 ## 项目目录结构
 
 ```text
@@ -135,8 +177,8 @@ results/
 ## 项目边界
 
 - 当前系统用于辅助质检和复检优先级排序。
-- 不等同于工业判废标准。
-- 不做材料性能预测。
+- 不作为企业最终接收或拒收依据。
+- 不进行材料性能推断。
 - 不做确定性工艺追溯。
 - 几何参数来自预测 mask。
 - 若要转为真实物理尺寸，需要图像标尺或成像分辨率。
