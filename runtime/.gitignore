@@ -1,0 +1,10 @@
+# Keep placeholders tracked, ignore generated runtime data.
+uploads/*
+predictions/*
+reports/*
+history/*
+
+!uploads/.gitkeep
+!predictions/.gitkeep
+!reports/.gitkeep
+!history/.gitkeep

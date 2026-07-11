@@ -10,7 +10,12 @@ import streamlit as st
 from PIL import Image
 
 from src.services.export_service import build_markdown_report
-from src.services.inference_service import check_model_availability
+from src.services.inference_service import (
+    check_model_availability,
+    run_realtime_inspection,
+    validate_realtime_dependencies,
+)
+from src.services.storage_service import load_history, sanitize_filename
 
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
@@ -82,18 +87,38 @@ def configure_page() -> None:
         """
         <style>
         .block-container {
-            padding-top: 1.5rem;
+            padding-top: 1.4rem;
             padding-bottom: 2rem;
         }
         .app-subtitle {
+            color: #334155;
+            font-size: 1.08rem;
+            font-weight: 600;
+            margin-top: -0.45rem;
+            margin-bottom: 0.45rem;
+        }
+        .product-position {
             color: #475569;
-            font-size: 1.05rem;
-            margin-top: -0.5rem;
-            margin-bottom: 1.2rem;
+            font-size: 0.98rem;
+            margin-bottom: 0.35rem;
+        }
+        .boundary-strip {
+            background: #f8fafc;
+            border-left: 4px solid #64748b;
+            border-radius: 8px;
+            color: #334155;
+            margin: 0.7rem 0 1rem 0;
+            padding: 0.75rem 0.9rem;
         }
         .section-note {
             color: #64748b;
             font-size: 0.95rem;
+        }
+        .section-title {
+            color: #0f172a;
+            font-size: 1.08rem;
+            font-weight: 700;
+            margin: 0.8rem 0 0.35rem 0;
         }
         .risk-pill {
             border-radius: 999px;
@@ -116,9 +141,28 @@ def configure_page() -> None:
             color: #991b1b;
         }
         .soft-panel {
+            background: #ffffff;
             border: 1px solid #e2e8f0;
             border-radius: 8px;
             padding: 1rem;
+        }
+        .flow-card {
+            background: #f8fafc;
+            border: 1px solid #dbe3ef;
+            border-radius: 8px;
+            min-height: 92px;
+            padding: 0.9rem;
+        }
+        .flow-card-title {
+            color: #0f172a;
+            font-size: 0.98rem;
+            font-weight: 700;
+            margin-bottom: 0.25rem;
+        }
+        .flow-card-body {
+            color: #475569;
+            font-size: 0.86rem;
+            line-height: 1.45;
         }
         .summary-card {
             background: #f8fafc;
@@ -149,10 +193,18 @@ def configure_page() -> None:
 def render_header() -> None:
     st.title("MaterialInspect AI")
     st.markdown(
-        "<div class='app-subtitle'>金属表面缺陷智能检测、量化表征与风险评估系统</div>",
+        "<div class='app-subtitle'>金属表面缺陷智能检测、量化表征与风险评估平台</div>",
         unsafe_allow_html=True,
     )
-    st.caption("当前界面只读取已生成的结果样例，不训练模型，不修改权重，不重新生成 CSV。")
+    st.markdown(
+        "<div class='product-position'>上传金属表面图像后，系统可完成真实 U-Net 缺陷分割、几何量化、"
+        "启发式风险排序和辅助质检报告生成。</div>",
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        "<div class='boundary-strip'>本系统用于辅助质检和复检优先级排序，不作为企业最终接收或拒收依据。</div>",
+        unsafe_allow_html=True,
+    )
 
 
 def list_image_files(directory: Path) -> list[Path]:
@@ -246,6 +298,22 @@ def render_metric_card(column, label: str, value: str | int, help_text: str | No
                 st.caption(help_text)
 
 
+def render_flow_cards(items: list[tuple[str, str]], columns_per_row: int = 6) -> None:
+    for start in range(0, len(items), columns_per_row):
+        columns = st.columns(min(columns_per_row, len(items) - start))
+        for column, (title, body) in zip(columns, items[start : start + columns_per_row]):
+            with column:
+                st.markdown(
+                    f"""
+                    <div class="flow-card">
+                        <div class="flow-card-title">{title}</div>
+                        <div class="flow-card-body">{body}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+
 def reinspection_priority_text(risk_level: str) -> str:
     normalized = str(risk_level).strip().lower()
     if normalized == "high":
@@ -289,51 +357,127 @@ def render_severstal_images(image_id: str) -> None:
                 st.info(f"{title} 暂不可用")
 
 
+def normalize_history_records(records: list[dict]) -> pd.DataFrame:
+    fields = [
+        "created_at",
+        "inspection_id",
+        "original_filename",
+        "risk_level",
+        "risk_score",
+        "predicted_area_ratio",
+        "connected_component_count",
+        "image_path",
+        "pred_mask_path",
+        "overlay_path",
+        "report_path",
+    ]
+    rows = [{field: record.get(field) for field in fields} for record in records]
+    history_df = pd.DataFrame(rows, columns=fields)
+    if not history_df.empty:
+        history_df = history_df.iloc[::-1].reset_index(drop=True)
+    return history_df
+
+
+def load_realtime_history_df(limit: int | None = None) -> pd.DataFrame:
+    return normalize_history_records(load_history(limit=limit))
+
+
+def render_realtime_dashboard_summary() -> None:
+    st.subheader("实时分析工作台")
+    history_df = load_realtime_history_df()
+    if history_df.empty:
+        st.info("暂无实时分析记录，请先进入 Upload & Analyze 或 Batch Analyze 完成一次实时分析。")
+        return
+
+    risk_levels = history_df["risk_level"].fillna("").astype(str).str.lower()
+    area_ratio = pd.to_numeric(history_df["predicted_area_ratio"], errors="coerce")
+    average_area_ratio = area_ratio.dropna().mean()
+    average_area_text = "暂无" if pd.isna(average_area_ratio) else f"{average_area_ratio * 100:.2f}%"
+    latest_time = history_df["created_at"].iloc[0] if "created_at" in history_df else "暂无"
+
+    summary_columns = st.columns(5)
+    summary_columns[0].metric("实时分析总数", len(history_df))
+    summary_columns[1].metric("高风险样品数", int((risk_levels == "high").sum()))
+    summary_columns[2].metric("中风险样品数", int((risk_levels == "medium").sum()))
+    summary_columns[3].metric("平均缺陷面积占比", average_area_text)
+    summary_columns[4].metric("最近一次分析时间", str(latest_time or "暂无"))
+
+    st.markdown("**实时风险分布**")
+    risk_counts = {risk: int((risk_levels == risk).sum()) for risk in RISK_ORDER}
+    risk_columns = st.columns(3)
+    for column, risk in zip(risk_columns, RISK_ORDER):
+        with column:
+            st.metric(risk, risk_counts[risk])
+    st.bar_chart(pd.DataFrame({"count": risk_counts}).T)
+
+    st.markdown("**最近实时分析任务**")
+    render_realtime_history_table(history_df.head(10))
+
+
+def render_realtime_history_table(history_df: pd.DataFrame) -> None:
+    if history_df.empty:
+        st.info("暂无实时分析记录，请先进入 Upload & Analyze 或 Batch Analyze 完成一次实时分析。")
+        return
+
+    display_fields = [
+        "created_at",
+        "inspection_id",
+        "original_filename",
+        "risk_level",
+        "risk_score",
+        "predicted_area_ratio",
+        "connected_component_count",
+        "report_path",
+    ]
+    safe_df = history_df.copy()
+    for field in display_fields:
+        if field not in safe_df.columns:
+            safe_df[field] = None
+    st.dataframe(safe_df[display_fields], use_container_width=True)
+
+
 def render_dashboard(report_df: pd.DataFrame | None, report_error: str | None) -> None:
     st.header("Dashboard")
     st.markdown(
-        "<div class='section-note'>从检测、分割、几何量化到复检优先级建议的封闭展示链路。</div>",
+        "<div class='section-note'>面向金属表面质检任务的实时分析工作台。</div>",
         unsafe_allow_html=True,
     )
-    st.info("本系统将金属表面图像转化为缺陷定位、像素级量化、风险分级与辅助质检报告。")
-    st.info("核心价值：把缺陷图像转化为可定位、可量化、可解释、可归档的质量风险信息。")
-    st.info(
-        "推荐答辩顺序：Dashboard → Demo Script → Upload & Analyze → Sample Gallery → "
-        "Inspection Report → 导出报告 → Model & Limitations"
-    )
-    st.success("Competition MVP v1.0")
-    st.caption("当前版本为离线结果展示和报告生成版本；实时推理流程尚未启用。")
 
+    st.markdown("<div class='section-title'>系统能力闭环</div>", unsafe_allow_html=True)
+    render_flow_cards(
+        [
+            ("图像输入", "上传单张或批量金属表面图像。"),
+            ("U-Net 分割", "使用真实 Severstal U-Net 输出 pred_mask。"),
+            ("几何量化", "基于 mask 提取面积、连通域和延展性。"),
+            ("风险评分", "启发式计算复检优先级。"),
+            ("材料解释", "以谨慎措辞生成质检辅助说明。"),
+            ("报告归档", "保存 Markdown 报告和 runtime history。"),
+        ]
+    )
+
+    st.divider()
+    render_realtime_dashboard_summary()
+
+    st.divider()
+    st.subheader("模型能力概览")
+    overview_columns = st.columns(4)
+    render_metric_card(overview_columns[0], "GC10 mAP@0.5", f"{GC10_METRICS['mAP@0.5']:.4f}", "YOLOv8n 缺陷检测基线")
+    render_metric_card(overview_columns[1], "Severstal Dice", f"{SEVERSTAL_METRICS['Dice']:.6f}", "U-Net 二分类分割")
+    render_metric_card(overview_columns[2], "Severstal IoU", f"{SEVERSTAL_METRICS['IoU']:.6f}", "预测 mask 与标注重叠指标")
+    render_metric_card(overview_columns[3], "当前推理模型", "Severstal U-Net", "实时分割入口")
+
+    st.divider()
+    st.subheader("离线样例资产")
     gc10_images = list_image_files(GC10_PREDICTIONS_DIR)
     severstal_images = list_image_files(SEVERSTAL_PREDICTIONS_DIR)
     report_count = 0 if report_df is None else len(report_df)
-
-    with st.container():
-        top_metrics = st.columns(4)
-        render_metric_card(top_metrics[0], "GC10 样例数", len(gc10_images), "已有检测预测图")
-        render_metric_card(top_metrics[1], "Severstal 图像文件数", len(severstal_images), "四联图展示文件")
-        render_metric_card(top_metrics[2], "报告样例数", report_count, "inspection_report.csv 行数")
-        render_metric_card(top_metrics[3], "展示模式", "离线结果展示", "Offline Result Review，不调用训练或预测脚本。")
+    asset_columns = st.columns(3)
+    render_metric_card(asset_columns[0], "GC10 样例图", len(gc10_images), "用于检测样例展示")
+    render_metric_card(asset_columns[1], "Severstal 图像文件", len(severstal_images), "原图、mask、overlay")
+    render_metric_card(asset_columns[2], "离线报告样例", report_count, "inspection_report.csv")
 
     st.divider()
-
-    gc10_col, sev_col = st.columns(2)
-    with gc10_col:
-        st.subheader("GC10-DET + YOLOv8n")
-        render_metric_row(GC10_METRICS)
-        with st.expander("模块定位", expanded=True):
-            st.write("用于金属表面缺陷类别识别与粗定位，输出检测框和类别信息。")
-            st.write("检测框边界精度有限，像素级面积和形貌量化由分割模块提供。")
-
-    with sev_col:
-        st.subheader("Severstal + U-Net Binary Segmentation")
-        render_metric_row(SEVERSTAL_METRICS, precision=6)
-        with st.expander("模块定位", expanded=True):
-            st.write("用于缺陷区域二分类分割，并基于预测 mask 提取面积、连通域和延展性指标。")
-            st.write("当前输出尺度为 256x512，几何量为该尺度下的像素单位。")
-
-    st.divider()
-    st.subheader("Risk Distribution")
+    st.subheader("离线报告风险分布")
     if report_error:
         st.warning(report_error)
         return
@@ -373,9 +517,29 @@ def render_model_status(status: dict[str, bool | str]) -> None:
         st.warning(str(status["message"]))
 
 
+def render_realtime_dependency_status() -> None:
+    st.subheader("实时分析依赖状态")
+    dependency_status = validate_realtime_dependencies()
+    segmentation_status = dependency_status.get("segmentation_status", {})
+
+    status_columns = st.columns(4)
+    status_columns[0].metric("存储目录", "就绪" if dependency_status.get("storage_ready") else "未就绪")
+    status_columns[1].metric("量化服务", "就绪" if dependency_status.get("quantification_ready") else "未就绪")
+    status_columns[2].metric("风险服务", "就绪" if dependency_status.get("risk_ready") else "未就绪")
+    status_columns[3].metric("报告服务", "就绪" if dependency_status.get("report_ready") else "未就绪")
+
+    if dependency_status.get("ready_for_realtime"):
+        st.success(str(dependency_status.get("message", "实时分析依赖已就绪。")))
+    else:
+        st.warning(str(dependency_status.get("message", "实时分析依赖尚未全部就绪。")))
+
+    if isinstance(segmentation_status, dict):
+        st.caption("分割适配器状态：" + str(segmentation_status.get("reason", "暂无状态说明")))
+
+
 def render_uploaded_image_preview(uploaded_file) -> Image.Image | None:
     if uploaded_file is None:
-        st.info("请上传一张金属表面图片以查看输入信息和本地推理条件。")
+        st.info("请上传一张金属表面图片，然后点击开始实时分析。")
         return None
 
     try:
@@ -398,54 +562,599 @@ def render_uploaded_image_preview(uploaded_file) -> Image.Image | None:
     return image
 
 
-def render_upload_analysis_status(uploaded: bool) -> None:
-    st.subheader("Analysis Status")
-    if not uploaded:
-        st.write("等待上传图像。")
+def render_realtime_unavailable_result(result: dict) -> None:
+    st.subheader("实时分析不可用")
+    st.warning(str(result.get("message", "当前不能生成实时分析结果。")))
+    st.metric("检测编号", str(result.get("inspection_id", "N/A")))
+    st.code(str(result.get("status", "unknown")), language="text")
+
+    artifacts = result.get("artifacts") or {}
+    uploaded_image = artifacts.get("uploaded_image")
+    if uploaded_image:
+        st.caption("上传原图保存路径")
+        st.code(str(uploaded_image), language="text")
+
+    model_status = result.get("model_status") or result.get("segmentation_status") or {}
+    if isinstance(model_status, dict):
+        reason = model_status.get("reason")
+        if reason:
+            st.info(str(reason))
+    segmentation_result = result.get("segmentation_result") or {}
+    if isinstance(segmentation_result, dict) and segmentation_result.get("message"):
+        st.caption("分割流程返回信息：" + str(segmentation_result.get("message")))
+
+    st.error("当前未生成预测 mask、overlay、风险等级或报告，因为实时分割模型不可用或推理失败。")
+    st.write("可以继续查看 Sample Gallery 和 Inspection Report 中的离线样例，了解完整展示链路。")
+
+
+def safe_open_image(path) -> Image.Image | None:
+    try:
+        return Image.open(Path(str(path)))
+    except (FileNotFoundError, OSError, TypeError, ValueError) as exc:
+        st.warning(f"无法读取图片：{path}；原因：{exc}")
+        return None
+
+
+def safe_read_text(path) -> str | None:
+    try:
+        return Path(str(path)).read_text(encoding="utf-8")
+    except (FileNotFoundError, OSError, TypeError, ValueError) as exc:
+        st.warning(f"无法读取报告文件：{path}；原因：{exc}")
+        return None
+
+
+def render_artifact_image(path_or_image, caption: str) -> None:
+    if path_or_image is None:
+        st.info(f"{caption} 暂不可用")
         return
 
-    st.write("图像已上传。")
-    st.write("本阶段仅完成输入检查和模型可用性检查。")
-    st.write("未生成检测框。")
-    st.write("未生成分割 mask。")
-    st.write("未生成风险等级。")
-    st.write("未生成质检报告。")
-    st.info("请前往 Sample Gallery 或 Inspection Report 查看已生成样例的完整流程。")
+    if isinstance(path_or_image, Image.Image):
+        st.image(path_or_image, caption=caption, use_container_width=True)
+        return
+
+    image_path = Path(str(path_or_image))
+    if image_path.exists():
+        image = safe_open_image(image_path)
+        if image is not None:
+            st.image(image, caption=caption, use_container_width=True)
+    else:
+        st.warning(f"{caption} 文件暂不可用：{image_path.as_posix()}")
+
+
+def format_optional_float(value, digits: int = 4) -> str:
+    try:
+        return f"{float(value):.{digits}f}"
+    except (TypeError, ValueError):
+        return "N/A"
+
+
+def format_dimension_pair(width, height) -> str:
+    if width in (None, "") or height in (None, ""):
+        return "N/A"
+    return f"{width} x {height}"
+
+
+def render_realtime_status_panel(result: dict) -> None:
+    inspection_id = str(result.get("inspection_id", "N/A"))
+    segmentation_result = result.get("segmentation_result") or {}
+    st.subheader("实时分析结果")
+    st.success("实时分析完成。")
+    status_columns = st.columns(4)
+    status_columns[0].metric("检测编号", inspection_id)
+    status_columns[1].metric("状态", str(result.get("status", "N/A")))
+    status_columns[2].metric("模型", str(segmentation_result.get("model_name", "N/A")))
+    status_columns[3].metric("设备", str(segmentation_result.get("device", "N/A")))
+
+    detail_columns = st.columns(2)
+    detail_columns[0].metric("输入尺寸", str(segmentation_result.get("input_size", "N/A")))
+    detail_columns[1].metric("阈值", str(segmentation_result.get("threshold", "N/A")))
+
+
+def render_realtime_dimension_flow_panel(result: dict) -> None:
+    image_metadata = result.get("image_metadata") or {}
+    segmentation_result = result.get("segmentation_result") or {}
+    features = result.get("features") or {}
+
+    original_width = segmentation_result.get("original_width", image_metadata.get("width"))
+    original_height = segmentation_result.get("original_height", image_metadata.get("height"))
+    saved_width = image_metadata.get("width")
+    saved_height = image_metadata.get("height")
+    model_input_width = segmentation_result.get("model_input_width", 512)
+    model_input_height = segmentation_result.get("model_input_height", 256)
+    mask_width = segmentation_result.get("mask_width", features.get("mask_width"))
+    mask_height = segmentation_result.get("mask_height", features.get("mask_height"))
+    overlay_width = segmentation_result.get("overlay_width")
+    overlay_height = segmentation_result.get("overlay_height")
+
+    st.subheader("图像尺寸链路")
+    with st.expander("查看图像尺寸详情", expanded=True):
+        dimension_columns = st.columns(3)
+        dimension_columns[0].metric("上传原图尺寸", format_dimension_pair(original_width, original_height))
+        dimension_columns[1].metric("保存原图尺寸", format_dimension_pair(saved_width, saved_height))
+        dimension_columns[2].metric("模型输入尺寸", format_dimension_pair(model_input_width, model_input_height))
+
+        result_columns = st.columns(2)
+        result_columns[0].metric("pred_mask 尺寸", format_dimension_pair(mask_width, mask_height))
+        result_columns[1].metric("overlay 尺寸", format_dimension_pair(overlay_width, overlay_height))
+
+        st.info(
+            "模型推理会将图像 resize 到 512×256，这是 Severstal U-Net 的输入尺度；"
+            "原图保存和 overlay 展示应保留上传图像原始尺寸。几何量来自 512×256 的预测 mask，"
+            "因此当前为像素尺度结果。"
+        )
+
+
+def render_realtime_image_panel(result: dict) -> None:
+    st.subheader("图像结果")
+
+    artifacts = result.get("artifacts") or {}
+    uploaded_image_path = artifacts.get("uploaded_image")
+    if uploaded_image_path:
+        st.caption("上传原图保存路径")
+        st.code(str(uploaded_image_path), language="text")
+
+    image_columns = st.columns(2)
+    with image_columns[0]:
+        render_artifact_image(uploaded_image_path, "原始尺寸图")
+    with image_columns[1]:
+        render_artifact_image(artifacts.get("overlay"), "基于原图尺寸的缺陷叠加图")
+
+    st.caption("pred_mask 是 512×256 的模型输出 mask，用于像素尺度量化；它不是上传原图被裁剪后的显示。")
+    render_artifact_image(artifacts.get("pred_mask"), "真实 U-Net 预测 mask（512×256 模型输出）")
+
+
+def render_realtime_quantification_panel(result: dict) -> None:
+    features = result.get("features") or {}
+    st.subheader("量化指标")
+    area_ratio = features.get("predicted_area_ratio")
+    try:
+        area_ratio_float = float(area_ratio)
+        area_ratio_text = f"{area_ratio_float * 100:.2f}% ({area_ratio_float:.6f})"
+    except (TypeError, ValueError):
+        area_ratio_text = "N/A"
+
+    metric_columns = st.columns(4)
+    metric_columns[0].metric("缺陷面积占比", area_ratio_text)
+    metric_columns[1].metric("缺陷像素数", f"{features.get('defect_pixel_count', 'N/A')} pixel")
+    metric_columns[2].metric("连通域数量", str(features.get("connected_component_count", "N/A")))
+    metric_columns[3].metric("最大连通域面积", f"{features.get('max_component_area', 'N/A')} px²")
+
+    more_columns = st.columns(3)
+    more_columns[0].metric("最大框宽度", f"{features.get('max_component_bbox_width', 'N/A')} pixel")
+    more_columns[1].metric("最大框高度", f"{features.get('max_component_bbox_height', 'N/A')} pixel")
+    more_columns[2].metric("延展性指标", format_optional_float(features.get("elongation_ratio")))
+
+    mask_width = features.get("mask_width", "N/A")
+    mask_height = features.get("mask_height", "N/A")
+    st.caption(f"mask 尺寸：{mask_width} x {mask_height} pixel。当前几何量为像素尺度结果。")
+
+
+def render_realtime_risk_panel(result: dict) -> None:
+    risk_result = result.get("risk_result") or {}
+    report = result.get("report") or {}
+    st.subheader("风险评估")
+    risk_level = str(risk_result.get("risk_level", "N/A"))
+    risk_columns = st.columns([1, 1, 2])
+    risk_columns[0].metric("风险分数", format_optional_float(risk_result.get("risk_score")))
+    with risk_columns[1]:
+        st.write("风险等级")
+        render_risk_label(risk_level)
+        st.caption(str(report.get("risk_level_zh", risk_level)))
+    with risk_columns[2]:
+        st.write("主要风险来源")
+        st.write(str(report.get("risk_reason_zh", risk_result.get("risk_reason", "N/A"))))
+        st.caption(str(risk_result.get("risk_reason", "")))
+
+    with st.expander("风险因子", expanded=False):
+        st.json(risk_result.get("risk_factors", {}))
+    st.info("风险评分是启发式复检优先级排序，不是工业判废标准，也不是材料失效概率。")
+
+
+def render_realtime_report_panel(result: dict, key_suffix: str = "") -> None:
+    inspection_id = str(result.get("inspection_id", "unknown"))
+    report = result.get("report") or {}
+    st.subheader("报告解释与下载")
+    st.markdown("**材料学解释**")
+    st.write(report.get("material_interpretation", "暂无材料解释。"))
+    st.markdown("**工艺风险提示**")
+    st.write(report.get("process_risk_hint", "暂无工艺风险提示。"))
+    st.markdown("**复检建议**")
+    st.write(report.get("reinspection_suggestion", "暂无复检建议。"))
+    st.markdown("**边界声明**")
+    st.warning(report.get("boundary_statement", "暂无边界声明。"))
+
+    markdown_report = result.get("markdown_report")
+    if markdown_report:
+        st.download_button(
+            "下载实时分析 Markdown 报告",
+            data=markdown_report,
+            file_name=f"materialinspect_realtime_report_{inspection_id}.md",
+            mime="text/markdown",
+            key=f"download_realtime_report_{inspection_id}{key_suffix}",
+        )
+    else:
+        st.info("当前没有可下载报告。")
+
+
+def render_realtime_success_result(result: dict, key_suffix: str = "") -> None:
+    render_realtime_status_panel(result)
+    render_realtime_dimension_flow_panel(result)
+    render_realtime_image_panel(result)
+    render_realtime_quantification_panel(result)
+    render_realtime_risk_panel(result)
+    render_realtime_report_panel(result, key_suffix=key_suffix)
+
+
+def render_analysis_result(result: dict | None) -> None:
+    if result is None:
+        return
+    if result.get("success"):
+        render_realtime_success_result(result)
+    else:
+        render_realtime_unavailable_result(result)
+
+
+def render_realtime_history_panel() -> None:
+    st.subheader("最近实时分析记录")
+    render_realtime_history_table(load_realtime_history_df(limit=5))
 
 
 def render_upload_analyze() -> None:
     st.header("Upload & Analyze")
     st.write(
-        "上传一张金属表面图像，系统将检查本地推理条件。当前 GitHub 展示版默认使用已生成样例回放；"
-        "如果本地存在模型权重，可在后续阶段接入实时推理。"
+        "适用于单张金属表面图像的快速检测与报告生成。点击分析后，系统会调用真实实时分析入口，"
+        "完成 U-Net 分割、几何量化、风险排序和 Markdown 报告生成。"
     )
 
+    st.markdown("<div class='section-title'>实时依赖状态</div>", unsafe_allow_html=True)
     status = check_model_availability()
     render_model_status(status)
+    render_realtime_dependency_status()
 
     st.divider()
-    uploaded_file = st.file_uploader(
-        "上传金属表面图片",
-        type=UPLOAD_TYPES,
-        accept_multiple_files=False,
-        key="upload_analyze_file",
-    )
+    st.markdown("<div class='section-title'>上传区</div>", unsafe_allow_html=True)
+    with st.container(border=True):
+        uploaded_file = st.file_uploader(
+            "上传金属表面图片",
+            type=UPLOAD_TYPES,
+            accept_multiple_files=False,
+            key="upload_analyze_file",
+        )
 
     preview_col, status_col = st.columns([1.25, 1])
     with preview_col:
         image = render_uploaded_image_preview(uploaded_file)
     with status_col:
-        render_upload_analysis_status(image is not None)
+        with st.container(border=True):
+            st.subheader("分析参数")
+            sample_id = st.text_input("样品编号 sample_id（可选）", key="upload_sample_id")
+            batch_id = st.text_input("批次号 batch_id（可选，仅用于前端展示）", key="upload_batch_id")
+            if batch_id:
+                st.caption(f"当前批次号：{batch_id}")
+
+            st.subheader("分析状态")
+            if image is None:
+                st.write("请上传一张金属表面图片，然后点击开始实时分析。")
+            else:
+                st.write("图像已上传，尚未开始分析。")
+                if st.button("开始实时分析", type="primary", key="start_realtime_analysis"):
+                    with st.spinner("正在调用实时分析入口..."):
+                        result = run_realtime_inspection(
+                            image,
+                            original_filename=uploaded_file.name,
+                            sample_id=sample_id.strip() or None,
+                        )
+                    st.session_state["last_realtime_analysis_result"] = result
+                    st.session_state["last_realtime_upload_name"] = uploaded_file.name
+                    st.session_state["last_realtime_batch_id"] = batch_id
 
     st.markdown(
         """
         <div class="boundary-box">
-        当前上传入口用于产品交互展示和本地推理条件检查。未检测到权重或未启用推理流程时，
-        系统不会对上传图片生成缺陷类别、mask、风险等级或材料解释，避免产生未经模型验证的结论。
+        当前上传入口已接入实时分析服务。若分割模型 adapter 返回 unavailable 或 not_implemented，
+        页面只展示不可用原因；不会对上传图片生成未经真实模型验证的预测 mask、风险等级、材料解释或报告。
         </div>
         """,
         unsafe_allow_html=True,
     )
+
+    if image is not None:
+        last_result = st.session_state.get("last_realtime_analysis_result")
+        last_upload_name = st.session_state.get("last_realtime_upload_name")
+        if last_result is not None and last_upload_name == uploaded_file.name:
+            st.divider()
+            st.markdown("<div class='section-title'>实时分析结果</div>", unsafe_allow_html=True)
+            render_analysis_result(last_result)
+
+    st.divider()
+    render_realtime_history_panel()
+
+
+def build_batch_sample_id(sample_prefix: str, batch_id: str, index: int) -> str:
+    prefix = sanitize_filename(sample_prefix.strip() or "BATCH").upper()
+    safe_batch_id = sanitize_filename(batch_id.strip()) if batch_id.strip() else ""
+    parts = [prefix]
+    if safe_batch_id:
+        parts.append(safe_batch_id)
+    parts.append(f"{index:03d}")
+    return sanitize_filename("-".join(parts))
+
+
+def build_batch_failure_result(
+    inspection_id: str,
+    original_filename: str,
+    status: str,
+    message: str,
+    index: int,
+) -> dict:
+    return {
+        "success": False,
+        "status": status,
+        "inspection_id": inspection_id,
+        "original_filename": original_filename,
+        "batch_index": index,
+        "message": message,
+        "artifacts": {
+            "uploaded_image": None,
+            "pred_mask": None,
+            "overlay": None,
+            "report": None,
+        },
+        "features": None,
+        "risk_result": None,
+        "report": None,
+        "markdown_report": None,
+    }
+
+
+def batch_result_to_row(index: int, result: dict) -> dict:
+    success = bool(result.get("success"))
+    features = result.get("features") if isinstance(result.get("features"), dict) else {}
+    risk_result = result.get("risk_result") if isinstance(result.get("risk_result"), dict) else {}
+    artifacts = result.get("artifacts") if isinstance(result.get("artifacts"), dict) else {}
+
+    return {
+        "index": index,
+        "original_filename": result.get("original_filename")
+        or (result.get("image_metadata") or {}).get("original_filename"),
+        "inspection_id": result.get("inspection_id"),
+        "success": success,
+        "status": result.get("status"),
+        "risk_level": risk_result.get("risk_level") if success else None,
+        "risk_score": risk_result.get("risk_score") if success else None,
+        "predicted_area_ratio": features.get("predicted_area_ratio") if success else None,
+        "connected_component_count": features.get("connected_component_count") if success else None,
+        "max_component_area": features.get("max_component_area") if success else None,
+        "elongation_ratio": features.get("elongation_ratio") if success else None,
+        "report_path": artifacts.get("report") if success else None,
+        "message": result.get("message"),
+    }
+
+
+def build_batch_results_df(results: list[dict]) -> pd.DataFrame:
+    rows = [batch_result_to_row(index, result) for index, result in enumerate(results, start=1)]
+    return pd.DataFrame(
+        rows,
+        columns=[
+            "index",
+            "original_filename",
+            "inspection_id",
+            "success",
+            "status",
+            "risk_level",
+            "risk_score",
+            "predicted_area_ratio",
+            "connected_component_count",
+            "max_component_area",
+            "elongation_ratio",
+            "report_path",
+            "message",
+        ],
+    )
+
+
+def render_batch_summary(results: list[dict]) -> None:
+    results_df = build_batch_results_df(results)
+    if results_df.empty:
+        return
+
+    success_df = results_df[results_df["success"] == True].copy()  # noqa: E712
+    risk_levels = success_df["risk_level"].fillna("").astype(str).str.lower() if not success_df.empty else pd.Series(dtype=str)
+    area_ratio = pd.to_numeric(success_df.get("predicted_area_ratio"), errors="coerce") if not success_df.empty else pd.Series(dtype=float)
+    risk_scores = pd.to_numeric(success_df.get("risk_score"), errors="coerce") if not success_df.empty else pd.Series(dtype=float)
+
+    average_area = area_ratio.dropna().mean()
+    average_risk = risk_scores.dropna().mean()
+    average_area_text = "暂无" if pd.isna(average_area) else f"{average_area * 100:.2f}%"
+    average_risk_text = "暂无" if pd.isna(average_risk) else f"{average_risk:.4f}"
+
+    st.subheader("批量统计摘要")
+    summary_columns = st.columns(4)
+    summary_columns[0].metric("本批次总数", len(results_df))
+    summary_columns[1].metric("成功分析数量", len(success_df))
+    summary_columns[2].metric("失败数量", int((results_df["success"] != True).sum()))  # noqa: E712
+    summary_columns[3].metric("平均缺陷面积占比", average_area_text)
+
+    risk_columns = st.columns(4)
+    risk_columns[0].metric("高风险数量", int((risk_levels == "high").sum()))
+    risk_columns[1].metric("中风险数量", int((risk_levels == "medium").sum()))
+    risk_columns[2].metric("低风险数量", int((risk_levels == "low").sum()))
+    risk_columns[3].metric("平均风险分数", average_risk_text)
+
+
+def render_batch_reinspection_hint(results: list[dict]) -> None:
+    results_df = build_batch_results_df(results)
+    if results_df.empty:
+        return
+
+    success_df = results_df[results_df["success"] == True].copy()  # noqa: E712
+    if success_df.empty:
+        st.info("当前批次没有成功样品，无法形成复检优先级提示。")
+        return
+
+    risk_levels = success_df["risk_level"].fillna("").astype(str).str.lower()
+    high_count = int((risk_levels == "high").sum())
+    medium_count = int((risk_levels == "medium").sum())
+    low_count = int((risk_levels == "low").sum())
+
+    st.markdown("<div class='section-title'>批量复检优先级提示</div>", unsafe_allow_html=True)
+    hint_columns = st.columns(3)
+    with hint_columns[0]:
+        with st.container(border=True):
+            st.markdown("**high 样品**")
+            st.metric("优先复检", high_count)
+            st.caption("建议优先安排人工复检和现场确认。")
+    with hint_columns[1]:
+        with st.container(border=True):
+            st.markdown("**medium 样品**")
+            st.metric("重点关注", medium_count)
+            st.caption("建议在后续质检流程中重点关注。")
+    with hint_columns[2]:
+        with st.container(border=True):
+            st.markdown("**low 样品**")
+            st.metric("常规复核", low_count)
+            st.caption("建议按常规质检流程复核。")
+
+
+def render_batch_results_table(results: list[dict]) -> pd.DataFrame:
+    results_df = build_batch_results_df(results)
+    st.subheader("批量结果汇总")
+    if results_df.empty:
+        st.info("暂无批量分析结果。")
+        return results_df
+
+    st.dataframe(results_df, use_container_width=True)
+    return results_df
+
+
+def render_batch_detail(results: list[dict]) -> None:
+    if not results:
+        return
+
+    options = list(range(len(results)))
+    selected_index = st.selectbox(
+        "选择批量样品查看详情",
+        options,
+        format_func=lambda idx: (
+            f"{idx + 1}. "
+            f"{results[idx].get('inspection_id') or results[idx].get('original_filename') or 'unknown'}"
+        ),
+        key="batch_result_detail_select",
+    )
+    selected_result = results[selected_index]
+
+    st.subheader("批量样品详情")
+    if selected_result.get("success"):
+        render_realtime_success_result(selected_result, key_suffix=f"_batch_{selected_index}")
+    else:
+        render_realtime_unavailable_result(selected_result)
+
+
+def render_batch_analyze() -> None:
+    st.header("Batch Analyze / 批量实时分析")
+    st.write(
+        "适用于多张金属表面图像的批量质检初筛。系统会逐张执行真实 U-Net 分割、自动量化、"
+        "启发式风险排序和报告归档。"
+    )
+    render_flow_cards(
+        [
+            ("多图上传", "选择一组待检金属表面图片。"),
+            ("逐张真实分割", "每张图片调用实时 U-Net 推理入口。"),
+            ("自动量化", "从真实 pred_mask 提取像素尺度几何量。"),
+            ("风险排序", "使用既有启发式公式排序复检优先级。"),
+            ("报告归档", "写入 runtime history 并保存 Markdown 报告。"),
+        ],
+        columns_per_row=5,
+    )
+    st.warning("失败样品只显示失败原因，不会补造预测 mask、风险等级、材料解释或报告。")
+
+    st.markdown("<div class='section-title'>上传区</div>", unsafe_allow_html=True)
+    with st.container(border=True):
+        uploaded_files = st.file_uploader(
+            "上传多张金属表面图片",
+            type=UPLOAD_TYPES,
+            accept_multiple_files=True,
+            key="batch_upload_files",
+        )
+    uploaded_files = uploaded_files or []
+
+    st.markdown("<div class='section-title'>批次参数</div>", unsafe_allow_html=True)
+    with st.container(border=True):
+        config_columns = st.columns(2)
+        with config_columns[0]:
+            batch_id = st.text_input("批次号 batch_id（可选）", key="batch_analyze_batch_id")
+        with config_columns[1]:
+            sample_prefix = st.text_input("样品编号前缀 sample_prefix（可选）", value="BATCH", key="batch_analyze_sample_prefix")
+
+    if len(uploaded_files) > 20:
+        st.warning("批量推理可能耗时较长。")
+
+    if uploaded_files:
+        st.info(f"已选择 {len(uploaded_files)} 张图片，尚未开始批量分析。")
+    else:
+        st.info("请上传多张金属表面图片，然后点击开始批量实时分析。")
+
+    action_columns = st.columns([1, 1, 4])
+    start_clicked = action_columns[0].button(
+        "开始批量实时分析",
+        type="primary",
+        key="start_batch_realtime_analysis",
+    )
+    clear_clicked = action_columns[1].button("清除本页批量结果", key="clear_batch_results")
+    if clear_clicked:
+        st.session_state.pop("batch_analysis_results", None)
+        st.session_state.pop("batch_analysis_batch_id", None)
+        st.session_state.pop("batch_analysis_file_count", None)
+        st.info("已清除本页批量结果。runtime 文件未删除。")
+
+    if start_clicked:
+        if not uploaded_files:
+            st.warning("请先上传至少一张图片。")
+        else:
+            progress_bar = st.progress(0)
+            status_placeholder = st.empty()
+            batch_results: list[dict] = []
+            total_files = len(uploaded_files)
+
+            for index, uploaded_file in enumerate(uploaded_files, start=1):
+                sample_id = build_batch_sample_id(sample_prefix, batch_id, index)
+                status_placeholder.info(f"正在分析 {index}/{total_files}：{uploaded_file.name}")
+                try:
+                    uploaded_file.seek(0)
+                    image = Image.open(uploaded_file)
+                    image.load()
+                    result = run_realtime_inspection(
+                        image,
+                        original_filename=uploaded_file.name,
+                        sample_id=sample_id,
+                    )
+                    result["original_filename"] = uploaded_file.name
+                    result["batch_index"] = index
+                    result["batch_id"] = batch_id.strip() or None
+                except Exception as exc:  # noqa: BLE001
+                    result = build_batch_failure_result(
+                        inspection_id=sample_id,
+                        original_filename=uploaded_file.name,
+                        status="batch_item_failed",
+                        message=f"批量样品分析失败：{exc}",
+                        index=index,
+                    )
+
+                batch_results.append(result)
+                progress_bar.progress(index / total_files)
+
+            status_placeholder.success("批量实时分析完成。")
+            st.session_state["batch_analysis_results"] = batch_results
+            st.session_state["batch_analysis_batch_id"] = batch_id.strip() or None
+            st.session_state["batch_analysis_file_count"] = total_files
+
+    results = st.session_state.get("batch_analysis_results", [])
+    if results:
+        st.divider()
+        render_batch_summary(results)
+        render_batch_reinspection_hint(results)
+        render_batch_results_table(results)
+        render_batch_detail(results)
 
 
 def render_sample_gallery(report_df: pd.DataFrame | None, report_error: str | None) -> None:
@@ -679,70 +1388,167 @@ def render_inspection_report(report_df: pd.DataFrame | None, report_error: str |
     render_report_export(selected_row)
 
 
-def render_demo_script() -> None:
-    st.header("Demo Script / 答辩演示流程")
+def render_realtime_reports() -> None:
+    st.header("Realtime Reports")
     st.markdown(
-        "<div class='section-note'>用于现场答辩的推荐讲解顺序，帮助评委快速理解项目闭环和边界。</div>",
+        "<div class='section-note'>用于查看实时分析历史、图像产物和辅助质检报告。该页面只读取 runtime 记录，不重新运行推理。</div>",
         unsafe_allow_html=True,
     )
 
-    with st.expander("Step 1：项目定位", expanded=True):
+    history_df = load_realtime_history_df()
+    if history_df.empty:
+        st.info("暂无实时分析记录，请先进入 Upload & Analyze 或 Batch Analyze 完成一次实时分析。")
+        return
+
+    st.markdown("<div class='section-title'>历史记录</div>", unsafe_allow_html=True)
+    render_realtime_history_table(history_df)
+    selected_index = st.selectbox(
+        "选择实时分析记录",
+        list(range(len(history_df))),
+        format_func=lambda idx: (
+            f"{history_df.loc[idx, 'created_at'] or '未知时间'} | "
+            f"{history_df.loc[idx, 'inspection_id'] or '未知编号'}"
+        ),
+        key="realtime_report_select",
+    )
+    selected = history_df.loc[selected_index].to_dict()
+
+    st.markdown("<div class='section-title'>样品摘要</div>", unsafe_allow_html=True)
+    summary_fields = [
+        "inspection_id",
+        "created_at",
+        "original_filename",
+        "risk_level",
+        "risk_score",
+        "predicted_area_ratio",
+        "connected_component_count",
+        "image_path",
+        "pred_mask_path",
+        "overlay_path",
+        "report_path",
+    ]
+    st.dataframe(pd.DataFrame({field: [selected.get(field)] for field in summary_fields}), use_container_width=True)
+
+    st.markdown("<div class='section-title'>图像产物</div>", unsafe_allow_html=True)
+    image_columns = st.columns(3)
+    with image_columns[0]:
+        render_artifact_image(selected.get("image_path"), "实时原图")
+    with image_columns[1]:
+        render_artifact_image(selected.get("pred_mask_path"), "实时 pred_mask")
+    with image_columns[2]:
+        render_artifact_image(selected.get("overlay_path"), "实时 overlay")
+
+    report_path = selected.get("report_path")
+    if not report_path:
+        st.warning("该记录没有 report_path。")
+        return
+    if not Path(str(report_path)).exists():
+        st.warning(f"报告文件不存在：{report_path}")
+        return
+
+    report_text = safe_read_text(report_path)
+    if report_text is None:
+        return
+
+    st.markdown("<div class='section-title'>Markdown 报告预览</div>", unsafe_allow_html=True)
+    st.markdown(report_text)
+    inspection_id = str(selected.get("inspection_id") or "realtime")
+    st.download_button(
+        "下载实时 Markdown 报告",
+        data=report_text,
+        file_name=f"materialinspect_realtime_report_{inspection_id}.md",
+        mime="text/markdown",
+        key=f"download_realtime_history_report_{selected_index}",
+    )
+
+
+def render_demo_script() -> None:
+    st.header("Demo Script / 答辩演示流程")
+    st.markdown(
+        "<div class='section-note'>正式答辩推荐路线，用于说明实时分析闭环、批量初筛能力和系统边界。</div>",
+        unsafe_allow_html=True,
+    )
+
+    st.markdown(
+        """
+        <div class="summary-card">
+            <div class="summary-title">答辩核心表达</div>
+            本项目不是简单的图像分类或检测框展示，而是将金属表面图像转化为可定位、可量化、可解释、可归档的质量风险信息，
+            实现从缺陷识别到辅助复检决策的闭环。
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    with st.expander("Step 1：Dashboard 总览", expanded=True):
+        st.write("展示系统定位、能力闭环、实时分析统计、风险分布和模型能力概览。")
+        st.write("重点说明系统已经从离线样例展示升级为可读取 runtime history 的质检工作台。")
+
+    with st.expander("Step 2：单图实时分析", expanded=True):
+        st.write("进入 Upload & Analyze，上传一张金属表面图片并点击开始实时分析。")
         st.write(
-            "本系统面向金属表面缺陷图像，将图像结果转化为缺陷定位、像素级量化、"
-            "风险分级和辅助质检报告。"
+            "展示原图、真实 U-Net pred_mask、overlay、图像尺寸链路、量化指标、风险等级和 Markdown 报告下载。"
         )
 
-    with st.expander("Step 2：模型结果展示", expanded=True):
-        st.write("打开 Sample Gallery，展示 GC10 检测样例和 Severstal 分割样例。")
-        st.write("GC10-DET 用于验证缺陷类别识别与粗定位能力。")
-        st.write("Severstal 用于验证像素级分割、几何量化和报告生成能力。")
-        st.write("两个数据集按任务边界模块化使用，不进行混合训练。")
+    with st.expander("Step 3：批量分析", expanded=True):
+        st.write("进入 Batch Analyze，上传 2-3 张金属表面图片，启动批量实时分析。")
+        st.write("展示批量结果表、成功/失败数量、风险分布和复检优先级提示。")
 
-    with st.expander("Step 3：单样品质检报告", expanded=True):
-        st.write(
-            "打开 Inspection Report，选择推荐样品，展示原图、mask、overlay、量化指标、"
-            "风险等级、材料解释、工艺风险提示和复检建议。"
-        )
+    with st.expander("Step 4：报告中心", expanded=True):
+        st.write("进入 Realtime Reports，选择一条实时记录。")
+        st.write("展示历史记录、样品摘要、原图、pred_mask、overlay、Markdown 报告预览和下载按钮。")
 
-    with st.expander("Step 4：报告导出", expanded=True):
-        st.write("在 Inspection Report 页面下载 Markdown 辅助质检报告，用于归档和人工复核。")
-
-    with st.expander("Step 5：边界声明", expanded=True):
+    with st.expander("Step 5：模型与边界", expanded=True):
+        st.write("进入 Model & Limitations，说明 GC10 与 Severstal 指标、实时推理输入尺度和后处理方式。")
         st.warning(
-            "本系统用于辅助质检和复检优先级排序；不等同于工业判废标准；"
-            "不预测材料强度、疲劳寿命或腐蚀速率；不做确定性工艺追溯；"
-            "真实工业部署需要企业标注、质检结论、标尺或成像分辨率校准。"
+            "强调系统用于辅助质检和复检优先级排序；几何量为像素尺度；风险评分是启发式排序；"
+            "不作为最终判废依据，不预测强度、疲劳寿命或腐蚀速率，不做确定性工艺追溯。"
         )
 
 
 def render_model_limitations(report_df: pd.DataFrame | None, report_error: str | None) -> None:
     st.header("Model & Limitations")
+    st.markdown(
+        "<div class='section-note'>说明当前模型能力、实时推理链路和系统适用边界。</div>",
+        unsafe_allow_html=True,
+    )
 
     model_col, boundary_col = st.columns(2)
     with model_col:
         st.subheader("模型与指标")
-        with st.container():
+        with st.container(border=True):
             st.markdown("**GC10-DET + YOLOv8n**")
             render_metric_row(GC10_METRICS)
-        with st.container():
+            st.caption("用于缺陷类别识别与粗定位能力验证。")
+        with st.container(border=True):
             st.markdown("**Severstal + U-Net Binary Segmentation**")
             render_metric_row(SEVERSTAL_METRICS, precision=6)
+            st.caption("用于像素级二分类缺陷分割能力验证。")
+
+        st.subheader("当前真实推理能力")
+        with st.container(border=True):
+            st.write("- 实时分割：Severstal U-Net")
+            st.write("- 输入尺度：512x256")
+            st.write("- 后处理：sigmoid + threshold=0.5")
+            st.write("- 几何量：来自预测 mask，当前为像素尺度结果")
+            st.write("- 实时结果：只有真实推理成功后才生成 mask、overlay、风险评分和报告")
 
     with boundary_col:
         st.subheader("适用边界")
-        st.info(
-            "当前系统用于辅助质检展示和复检优先级排序；检测模块提供缺陷类别识别与粗定位，"
-            "分割模块提供预测 mask 和几何量化。"
-        )
-        st.warning(
-            "边界说明：\n"
-            "- 风险评分为启发式排序方法，需要结合人工复检、企业质检结论或专家标注进一步校准。\n"
-            "- 系统不作为企业最终接收或拒收依据。\n"
-            "- 系统不进行材料强度、疲劳寿命或腐蚀速率推断。\n"
-            "- 系统不进行确定性工艺追溯。\n"
-            "- 几何参数来自预测 mask，单位为 256x512 输出尺度下的像素单位。\n"
-            "- 延展性指标用于描述最大连通域外接框的细长程度，风险评分中会进行上限裁剪，避免单一极端形貌支配总分。"
-        )
+        with st.container(border=True):
+            st.write("- 用于辅助质检和复检优先级排序。")
+            st.write("- 不作为企业最终接收或拒收依据。")
+            st.write("- 不预测材料强度、疲劳寿命或腐蚀速率。")
+            st.write("- 不做确定性工艺追溯。")
+            st.write("- 真实工业部署需要企业数据、标尺校准、专家复核和现场质检标准对齐。")
+
+        st.subheader("风险评分说明")
+        with st.container(border=True):
+            st.write(
+                "风险评分为启发式复检优先级排序，基于预测缺陷面积占比、连通域数量、"
+                "最大连通域面积和延展性指标综合计算。"
+            )
+            st.write("该评分不等同于工业判废标准，也不表示材料失效概率。")
 
     st.divider()
     st.subheader("输入输出文件")
@@ -754,7 +1560,7 @@ def render_model_limitations(report_df: pd.DataFrame | None, report_error: str |
     with st.expander("运行与复现说明", expanded=False):
         st.write("启动命令：")
         st.code("streamlit run app/streamlit_app.py", language="powershell")
-        st.write("该界面不需要原始数据集或模型权重即可展示已保存在 results/ 下的样例。")
+        st.write("离线展示页面读取已保存在 results/ 下的样例；实时分析页面读取本地 checkpoint 并将运行产物写入 runtime/。")
         if report_error:
             st.info(report_error)
         elif report_df is not None:
@@ -767,28 +1573,34 @@ def main() -> None:
 
     report_df, report_error = read_report()
 
-    dashboard_tab, upload_tab, gallery_tab, report_tab, demo_tab, model_tab = st.tabs(
+    dashboard_tab, upload_tab, batch_tab, realtime_tab, gallery_tab, report_tab, model_tab, demo_tab = st.tabs(
         [
             "Dashboard",
             "Upload & Analyze",
+            "Batch Analyze",
+            "Realtime Reports",
             "Sample Gallery",
             "Inspection Report",
-            "Demo Script",
             "Model & Limitations",
+            "Demo Script",
         ]
     )
     with dashboard_tab:
         render_dashboard(report_df, report_error)
     with upload_tab:
         render_upload_analyze()
+    with batch_tab:
+        render_batch_analyze()
+    with realtime_tab:
+        render_realtime_reports()
     with gallery_tab:
         render_sample_gallery(report_df, report_error)
     with report_tab:
         render_inspection_report(report_df, report_error)
-    with demo_tab:
-        render_demo_script()
     with model_tab:
         render_model_limitations(report_df, report_error)
+    with demo_tab:
+        render_demo_script()
 
 
 if __name__ == "__main__":

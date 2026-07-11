@@ -25,6 +25,17 @@ data/
 *.ckpt
 models/
 
+# Private platform state and generated inspection artifacts.
+storage/materialinspect.sqlite3
+storage/models/
+storage/datasets/
+storage/uploads/*
+!storage/uploads/.gitkeep
+storage/outputs/*
+!storage/outputs/.gitkeep
+storage/reports/*
+!storage/reports/.gitkeep
+
 # Training runtime directories and transient logs
 runs/
 logs/

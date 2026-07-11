@@ -1,0 +1,67 @@
+active_model: gc10_yolov8n_baseline
+active_detector: gc10_yolov8n_baseline
+active_segmenter: unet
+fallback_segmenter: unet
+active_anomaly_detector: null
+runtime_policy:
+  allow_mock_fallback: false
+models:
+  gc10_yolov8n_baseline:
+    name: GC10 YOLOv8n Baseline
+    algorithm_type: YOLOv8n
+    task: detection
+    role: current_highest_accuracy_detector
+    weights_path: storage/models/gc10_yolov8n_best.pt
+    dataset: GC10-DET
+    status: active_best_current
+    enabled: true
+    deployable: true
+    confidence_threshold: 0.25
+    iou_threshold: 0.45
+    metrics:
+      precision: 0.81685
+      recall: 0.75709
+      map50: 0.82548
+      map50_95: 0.5167
+      avg_inference_time_ms: 3.42
+    classes:
+    - punching_hole
+    - welding_line
+    - crescent_gap
+    - water_spot
+    - oil_spot
+    - silk_spot
+    - inclusion
+    - rolled_pit
+    - crease
+    - waist_folding
+  deeplabv3plus:
+    task: segmentation
+    role: primary_fine_defect_segmenter
+    backbone: resnet50
+    weights_path: storage/models/deeplabv3plus_resnet50_defect.pth
+    dataset: Severstal
+    status: planned
+    enabled: false
+    deployable: false
+    output_stride: 8
+    reason: chosen for faster training, lower memory cost, and fine scratch / boundary-sensitive
+      defect segmentation
+  patchcore:
+    task: anomaly_detection
+    role: primary_unknown_anomaly_detector
+    model_dir: storage/models/patchcore_defect/
+    dataset: normal_surface_images
+    status: planned
+    enabled: false
+    deployable: false
+    anomaly_threshold: 0.5
+  unet:
+    task: segmentation
+    role: temporary_fallback_segmenter
+    dataset: Severstal
+    status: active_fallback
+    enabled: true
+    deployable: false
+    weights_path: results/severstal_segmentation_baseline/train/best_model.pt
+    fallback_class: surface_defect

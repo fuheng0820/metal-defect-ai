@@ -1,0 +1,77 @@
+defects:
+  surface_defect:
+    zh_name: "通用疑似表面缺陷区域"
+    morphology: "可能表现为局部明暗异常、线状区域、斑点区域或片状区域。"
+    material_impact: "该缺陷可能提示局部表面完整性变化，建议进一步验证其真实形貌和深度。"
+    process_risk: "该图像特征可能提示表面处理、轧制、输送摩擦、污染或成像条件波动，需结合现场记录进一步验证。"
+    reinspection: "建议人工复检最大缺陷区域，并结合批次记录、设备状态和必要的显微观察确认。"
+
+  punching_hole:
+    zh_name: "冲孔/孔洞类缺陷"
+    morphology: "孔洞状或局部穿孔特征。"
+    material_impact: "可能造成局部截面积削弱和应力集中。"
+    process_risk: "可能与冲孔、局部机械损伤或加工异常有关，需结合工艺记录验证。"
+    reinspection: "建议人工复检孔洞边缘形貌，必要时结合截面观察。"
+
+  welding_line:
+    zh_name: "焊缝/焊接线缺陷"
+    morphology: "线状或带状焊接痕迹。"
+    material_impact: "可能导致局部组织和性能不均匀。"
+    process_risk: "可能与焊接、拼接或局部热影响区有关，需结合工艺记录验证。"
+    reinspection: "建议复查焊缝区域连续性和后续加工记录。"
+
+  crescent_gap:
+    zh_name: "月牙状缺口"
+    morphology: "月牙状边缘缺损或缺口。"
+    material_impact: "可能造成局部应力集中并影响表面完整性。"
+    process_risk: "可能与轧制、剪切、边部损伤或局部材料剥落有关。"
+    reinspection: "建议人工复检缺口边缘，并结合批次和设备状态排查。"
+
+  water_spot:
+    zh_name: "水斑"
+    morphology: "斑点状或片状水迹残留特征。"
+    material_impact: "可能影响表面清洁度，并在特定环境下提高腐蚀敏感性。"
+    process_risk: "可能与清洗、干燥、冷却水残留或表面处理异常有关。"
+    reinspection: "建议检查清洗、干燥和表面处理记录。"
+
+  oil_spot:
+    zh_name: "油斑"
+    morphology: "局部油污状斑点或污染区域。"
+    material_impact: "可能影响涂层附着、后续表面处理或局部洁净度。"
+    process_risk: "可能与润滑油、设备油污或运输污染有关。"
+    reinspection: "建议检查表面清洁状态和设备润滑污染源。"
+
+  silk_spot:
+    zh_name: "丝状斑"
+    morphology: "细丝状、条纹状或方向性纹理异常。"
+    material_impact: "可能反映表面纹理不均或局部加工痕迹。"
+    process_risk: "可能与轧制纹理、表面摩擦或辊面状态有关。"
+    reinspection: "建议结合纹理方向和轧制方向复检。"
+
+  inclusion:
+    zh_name: "夹杂/异物压入"
+    morphology: "局部异物状、斑点状或不规则区域。"
+    material_impact: "可能造成组织连续性下降，影响局部塑性、疲劳或表面完整性。"
+    process_risk: "可能与熔炼洁净度、夹杂物压入或外来颗粒污染有关。"
+    reinspection: "建议结合显微观察、EDS 或夹杂评级进一步验证。"
+
+  rolled_pit:
+    zh_name: "轧坑"
+    morphology: "坑状、凹陷状或局部压痕特征。"
+    material_impact: "可能形成局部应力集中，并提高腐蚀敏感性。"
+    process_risk: "可能与轧制过程中的异物压入、氧化皮脱落或辊面异常有关。"
+    reinspection: "建议检查轧辊表面状态、氧化皮控制和局部凹坑深度。"
+
+  crease:
+    zh_name: "折痕"
+    morphology: "线状折痕、皱褶或局部变形带。"
+    material_impact: "可能导致局部厚度、组织或残余应力不均。"
+    process_risk: "可能与轧制张力、板形控制或局部折叠有关。"
+    reinspection: "建议复查折痕区域形貌和轧制张力、板形控制记录。"
+
+  waist_folding:
+    zh_name: "腰折/折叠缺陷"
+    morphology: "折叠状、腰部收缩状或局部重叠变形。"
+    material_impact: "可能造成局部组织不连续、厚度异常或表面完整性下降。"
+    process_risk: "可能与轧制变形不均、张力控制或局部折叠有关。"
+    reinspection: "建议优先人工复检，并结合轧制过程参数排查。"

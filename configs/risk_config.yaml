@@ -1,0 +1,25 @@
+weights:
+  area_ratio: 0.35
+  defect_count_norm: 0.20
+  aspect_ratio_norm: 0.25
+  class_severity: 0.20
+  anomaly_score: 0.15
+normalization:
+  defect_count_max: 10
+  aspect_ratio_max: 10
+thresholds:
+  low_max: 0.33
+  medium_max: 0.66
+class_severity:
+  punching_hole: 0.85
+  welding_line: 0.70
+  crescent_gap: 0.75
+  water_spot: 0.40
+  oil_spot: 0.40
+  silk_spot: 0.50
+  inclusion: 0.80
+  rolled_pit: 0.75
+  crease: 0.70
+  waist_folding: 0.80
+  surface_defect: 0.50
+  mock_defect: 0.35
