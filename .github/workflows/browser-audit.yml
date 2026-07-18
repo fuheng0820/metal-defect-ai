@@ -1,0 +1,71 @@
+name: MaterialInspect browser audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - agent/current-materialinspect-version
+
+permissions:
+  contents: read
+
+concurrency:
+  group: materialinspect-browser-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser-audit:
+    name: Chromium page-by-page audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out audited branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install audit dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run read-only browser audit
+        id: audit
+        continue-on-error: true
+        env:
+          MATERIALINSPECT_PREVIEW_URL: ${{ secrets.MATERIALINSPECT_PREVIEW_URL }}
+          MATERIALINSPECT_PREVIEW_USER: ${{ secrets.MATERIALINSPECT_PREVIEW_USER }}
+          MATERIALINSPECT_PREVIEW_PASSWORD: ${{ secrets.MATERIALINSPECT_PREVIEW_PASSWORD }}
+        run: npm run audit:browser
+
+      - name: Finalize summaries and sanitize traces
+        if: always()
+        env:
+          MATERIALINSPECT_PREVIEW_URL: ${{ secrets.MATERIALINSPECT_PREVIEW_URL }}
+          MATERIALINSPECT_PREVIEW_USER: ${{ secrets.MATERIALINSPECT_PREVIEW_USER }}
+          MATERIALINSPECT_PREVIEW_PASSWORD: ${{ secrets.MATERIALINSPECT_PREVIEW_PASSWORD }}
+        run: npm run audit:finalize
+
+      - name: Upload browser audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: materialinspect-browser-audit
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            playwright-report/
+            test-results/
+            audit-summary.json
+            audit-summary.md
+            trace.zip
+
+      - name: Enforce audit result
+        if: always() && steps.audit.outcome != 'success'
+        run: exit 1

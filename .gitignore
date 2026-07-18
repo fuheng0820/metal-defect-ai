@@ -46,3 +46,11 @@ logs/
 # OS files
 Thumbs.db
 .DS_Store
+
+# Playwright browser-audit artifacts
+node_modules/
+playwright-report/
+test-results/
+audit-summary.json
+audit-summary.md
+trace.zip

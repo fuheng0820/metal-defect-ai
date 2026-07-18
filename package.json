@@ -1,0 +1,14 @@
+{
+  "name": "materialinspect-browser-audit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "audit:browser": "playwright test tests/browser-audit.spec.mjs",
+    "audit:finalize": "node scripts/finalize_browser_audit.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.1",
+    "fflate": "0.8.3"
+  }
+}
