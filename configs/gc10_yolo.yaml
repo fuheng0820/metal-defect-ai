@@ -6,6 +6,7 @@ train: train/images
 val: val/images
 test: test/images
 
+nc: 10
 names:
   0: punching_hole
   1: welding_line

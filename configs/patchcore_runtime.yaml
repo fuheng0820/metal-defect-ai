@@ -1,0 +1,9 @@
+runtime_version: "1.0"
+enabled: true
+device: auto
+allow_cpu_fallback: true
+model_cache_enabled: true
+save_anomaly_heatmap: true
+inference_timeout: 30.0
+fail_open: true
+output_format: png

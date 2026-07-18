@@ -1,0 +1,16 @@
+schema_version: model-release-config-v1
+release_enabled: false
+activation_enabled: false
+registry_root: storage/models/registry
+allowed_target_environments: [local_staging, local_production]
+staging_timeout_seconds: 900
+activation_timeout_seconds: 900
+health_check_timeout_seconds: 120
+retain_previous_active_count: 2
+known_good_fallbacks: {}
+require_authenticated_actor: true
+allowed_slots: [detector, segmenter, anomaly_detector]
+adapter_versions: [yolo-v1, deeplabv3plus-v1, patchcore-v1]
+cleanup_policy:
+  failed_temporary_registry: remove
+  superseded_cache: retain_until_unused

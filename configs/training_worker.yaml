@@ -1,0 +1,23 @@
+enabled: false
+worker_version: "training-worker-v1"
+transport: local_sqlite
+poll_interval_seconds: 5
+heartbeat_interval_seconds: 15
+worker_stale_after_seconds: 60
+lease_ttl_seconds: 45
+lease_renew_interval_seconds: 15
+orphan_detection_seconds: 90
+max_concurrent_jobs: 1
+gpu_slots: 1
+cpu_slots: 1
+allowed_adapters:
+  - yolo-v1
+  - deeplabv3plus-v1
+  - patchcore-v1
+test_adapter_enabled: false
+output_root: runtime/training/runs
+temporary_root: runtime/training/tmp
+cleanup_policy: failed_and_test_artifacts
+log_segment_bytes: 2097152
+log_max_segments: 8
+cancel_grace_seconds: 10

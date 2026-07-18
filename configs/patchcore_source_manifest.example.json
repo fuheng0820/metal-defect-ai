@@ -1,0 +1,34 @@
+{
+  "schema_version": "1.0",
+  "samples": [
+    {
+      "sample_id": "PCS_REPLACE_ME_0001",
+      "image_id": null,
+      "case_id": null,
+      "record_id": null,
+      "source_type": "manually_verified_normal",
+      "source_dataset": "replace-with-controlled-source",
+      "source_path": "replace/with/original-image.png",
+      "label": "good",
+      "label_scope": "whole_image",
+      "review_status": "confirmed",
+      "reviewer_reference": "replace-with-review-audit-id",
+      "material_type": "steel",
+      "material_grade": null,
+      "process_type": "replace-with-process",
+      "acquisition_device": null,
+      "batch_id": "replace-with-batch-id",
+      "acquisition_sequence": null,
+      "derivation_group": null,
+      "asset_role": "original_image",
+      "split": null,
+      "license": {
+        "status": "replace-with-verified-license-status",
+        "source_url": "",
+        "competition_display": "unknown",
+        "redistribution": "unknown",
+        "commercial_use": "unknown"
+      }
+    }
+  ]
+}
