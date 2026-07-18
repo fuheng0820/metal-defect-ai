@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from fastapi import APIRouter
@@ -22,9 +23,14 @@ def health() -> dict:
     detector_status = get_yolo_status(str(active_model.get("id")) if active_model else None)
     segmenter_status = get_segmentation_model_status()
     status = "ok" if detector_status.get("yolo_available") else "degraded"
+    weights_configured = bool(detector_status.get("yolo_available")) and bool(
+        segmenter_status.get("implementation_ready")
+    )
     return success_response(
         {
             "status": status,
+            "model_weights_status": "模型权重已配置" if weights_configured else "模型权重未配置",
+            "model_weights_configured": weights_configured,
             "database": "available",
             "active_detector": {
                 "id": active_model.get("id") if active_model else None,
@@ -89,7 +95,7 @@ def logs(limit: int = 50) -> dict:
 def settings() -> dict:
     return success_response(
         {
-            "auth_enabled": False,
+            "auth_enabled": bool(os.getenv("MATERIALINSPECT_PREVIEW_PASSWORD", "")),
             "pdf_export_enabled": False,
             "video_detection_enabled": False,
             "realtime_camera_enabled": False,

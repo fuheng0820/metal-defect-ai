@@ -22,11 +22,11 @@ from backend.app.training import artifacts as artifact_service
 from backend.app.training import checkpoints as checkpoint_service
 from backend.app.training.run_logs import RunLogWriter, TrainingLogError
 from backend.app.training.materialization import load_verified_manifest, materialize
-from backend.app.utils.paths import PROJECT_ROOT
+from backend.app.utils.paths import MODELS_DIR, PROJECT_ROOT, RUNTIME_DIR, resolve_project_path
 
 
 def _manifest_root() -> Path:
-    return Path(os.getenv("MATERIALINSPECT_DATASET_MANIFEST_ROOT", str(PROJECT_ROOT / "runtime" / "dataset_manifests"))).resolve()
+    return Path(os.getenv("MATERIALINSPECT_DATASET_MANIFEST_ROOT", str(RUNTIME_DIR / "dataset_manifests"))).resolve()
 
 
 def _fail(run_id: str, job_id: str, code: str, summary: str, exit_code: int | None = None) -> None:
@@ -64,7 +64,7 @@ def _prepare(claim: dict[str, Any], config: dict[str, Any]) -> Path:
     if hashlib.sha256(manifest.read_bytes()).hexdigest() != row["dataset_manifest_sha256"]:
         raise control_plane.ControlPlaneError("DATASET_REVERIFY_FAILED", "manifest digest mismatch")
     manifest_payload=load_verified_manifest(manifest,row["dataset_manifest_sha256"])
-    output_root = (PROJECT_ROOT / str(config["output_root"])).resolve()
+    output_root = resolve_project_path(str(config["output_root"])).resolve()
     output_root.mkdir(parents=True, exist_ok=True); run_root = output_root / run_id
     if run_root.exists() and any(run_root.iterdir()): raise control_plane.ControlPlaneError("OUTPUT_DIRECTORY_CONFLICT", "run output already exists")
     for name in ("input", "work", "logs", "artifacts", "state"): (run_root / name).mkdir(parents=True, exist_ok=True)
@@ -174,7 +174,7 @@ def execute_claim(claim: dict[str, Any], worker_id: str, instance_id: str, confi
         if resume_checkpoint_id:
             try: resume_checkpoint=str(checkpoint_service.resolve_resume_path(resume_checkpoint_id,claim["adapter_id"]))
             except training.TrainingCenterError as exc: _fail(run_id,job_id,exc.code,str(exc)); return
-        context={"adapter_id":claim["adapter_id"],"config":run_config,"device":device,"base_weights":str(PROJECT_ROOT/"storage/models/gc10_yolov8n_best.pt"),"simulate_oom":bool(extensions.get("simulate_adapter_oom",False)),
+        context={"adapter_id":claim["adapter_id"],"config":run_config,"device":device,"base_weights":str(MODELS_DIR/"gc10_yolov8n_best.pt"),"simulate_oom":bool(extensions.get("simulate_adapter_oom",False)),
             "dataset_version_id":training.get_run(run_id)["dataset_version_id"],"dataset_manifest_sha256":training.get_run(run_id)["dataset_manifest_sha256"],"engineering_smoke_only":bool(extensions.get("engineering_smoke_only",False))}
         if resume_checkpoint: context["resume_checkpoint"]=resume_checkpoint
         module="backend.app.training.real_runner"

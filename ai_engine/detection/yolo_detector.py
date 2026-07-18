@@ -13,8 +13,9 @@ from typing import Any
 import yaml
 from PIL import Image
 
+from backend.app.utils.paths import PROJECT_ROOT, resolve_project_path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
 MODEL_CONFIG_PATH = PROJECT_ROOT / "configs" / "model_config.yaml"
 GC10_DET_CLASSES = [
     "punching_hole",
@@ -257,7 +258,7 @@ def _resolve_path(path_value: Any) -> Path | None:
     path = Path(str(path_value))
     if path.is_absolute():
         return path
-    return PROJECT_ROOT / path
+    return resolve_project_path(path)
 
 
 def _first_existing_path(*paths: Path | None) -> Path | None:

@@ -17,6 +17,10 @@ from backend.app.main import app
 
 class PreviewBasicAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        # Railway health checks cannot attach credentials. This endpoint only
+        # exposes readiness/model availability and contains no user data.
+        if request.url.path == "/api/system/health":
+            return await call_next(request)
         expected_user = os.getenv("MATERIALINSPECT_PREVIEW_USER", "preview")
         expected_password = os.getenv("MATERIALINSPECT_PREVIEW_PASSWORD", "")
         authorization = request.headers.get("authorization", "")

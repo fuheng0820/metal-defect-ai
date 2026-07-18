@@ -19,7 +19,7 @@ import yaml
 from backend.app.database.sqlite import get_connection
 from backend.app.services import training_center_service as training
 from backend.app.training.runner_contract import PRODUCTION_RUNNERS
-from backend.app.utils.paths import PROJECT_ROOT
+from backend.app.utils.paths import MODELS_DIR, PROJECT_ROOT, RUNTIME_DIR
 
 
 ERROR_CODES = {
@@ -38,7 +38,7 @@ ERROR_CODES = {
     "DEEPLAB_ARCHITECTURE_INVALID","DEEPLAB_RLE_INVALID","DEEPLAB_MASK_MATERIALIZATION_FAILED","DEEPLAB_MASK_CLASS_OUT_OF_RANGE",
     "DEEPLAB_IMAGE_MASK_SIZE_MISMATCH","DEEPLAB_CHECKPOINT_INVALID","DEEPLAB_CHECKPOINT_RELOAD_FAILED","DEEPLAB_METRICS_INVALID",
 }
-WORKER_IDENTITY = PROJECT_ROOT / "runtime" / "training" / "worker_identity.json"
+WORKER_IDENTITY = RUNTIME_DIR / "training" / "worker_identity.json"
 CONFIG_PATH = PROJECT_ROOT / "configs" / "training_worker.yaml"
 RUN_ID_PATTERN = __import__("re").compile(r"^TRUN_[A-Z0-9]{8,32}$")
 
@@ -129,7 +129,7 @@ def probe_capabilities(*, test_mode: bool = False, test_adapter_enabled: bool = 
         if item.adapter_id=="yolo-v1":
             try:
                 import ultralytics  # noqa: F401
-                values["environment_ready"]=(PROJECT_ROOT/"storage/models/gc10_yolov8n_best.pt").is_file()
+                values["environment_ready"]=(MODELS_DIR/"gc10_yolov8n_best.pt").is_file()
             except ImportError: values["environment_ready"]=False
             values["runner_available"]=bool(values["runner_available"] and values["environment_ready"])
             values["cpu_available"]=values["runner_available"]

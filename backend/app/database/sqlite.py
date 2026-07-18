@@ -15,7 +15,7 @@ from backend.app.database.dataset_center_migration import apply_dataset_center_m
 from backend.app.database.training_center_migration import apply_training_center_migration
 from backend.app.database.evaluation_platform_migration import apply_evaluation_platform_migration
 from backend.app.database.model_release_migration import apply_model_release_migration
-from backend.app.utils.paths import DATABASE_PATH, PROJECT_ROOT, ensure_storage_dirs
+from backend.app.utils.paths import DATABASE_PATH, PROJECT_ROOT, ensure_storage_dirs, resolve_project_path
 
 
 LOGGER = logging.getLogger(__name__)
@@ -288,7 +288,7 @@ def _resolve_project_path(path_value: str) -> Path | None:
     path = Path(path_value)
     if path.is_absolute():
         return path
-    return PROJECT_ROOT / path
+    return resolve_project_path(path)
 
 
 def _seed_datasets(connection: sqlite3.Connection) -> None:

@@ -19,7 +19,7 @@ from backend.app.database.sqlite import execute, fetch_all, fetch_one, get_conne
 from backend.app.schemas.inspection_result import InspectionResultV1
 from backend.app.services.confidence_service import attach_confidence_assessment
 from backend.app.services.result_normalizer import normalize_legacy_result
-from backend.app.utils.paths import HARD_CASES_DIR, MODELS_DIR, OUTPUTS_DIR, PROJECT_ROOT, REPORTS_DIR, UPLOADS_DIR, path_to_url
+from backend.app.utils.paths import HARD_CASES_DIR, MODELS_DIR, OUTPUTS_DIR, PROJECT_ROOT, REPORTS_DIR, UPLOADS_DIR, path_to_url, resolve_project_path as resolve_configured_path, storage_reference
 
 
 RECORD_ID_PATTERN = re.compile(r"^REC_[A-Za-z0-9_-]{6,80}$")
@@ -202,7 +202,7 @@ def register_patchcore_model(payload: dict[str, Any]) -> dict[str, Any]:
         "license_verified": manifest.get("license_verified"),
         "evaluation_report": manifest.get("evaluation_report"),
     }
-    relative_artifact = artifact.relative_to(PROJECT_ROOT).as_posix()
+    relative_artifact = storage_reference(artifact)
     created_at = _now()
     with get_connection() as connection:
         connection.execute(
@@ -306,7 +306,7 @@ def _safe_model_artifact_path(value: Any) -> Path:
     if not raw:
         raise ValueError("artifact_path is required")
     path = Path(raw)
-    resolved = (path if path.is_absolute() else PROJECT_ROOT / path).resolve()
+    resolved = resolve_configured_path(path).resolve()
     try:
         resolved.relative_to(MODELS_DIR.resolve())
     except ValueError as exc:
@@ -666,7 +666,7 @@ def mark_hard_case(
         "created_at": _now(),
         "copied_files": copied_files,
     }
-    artifact_dir = target_dir.relative_to(PROJECT_ROOT).as_posix()
+    artifact_dir = storage_reference(target_dir)
     metadata["artifact_dir"] = artifact_dir
     metadata_path = target_dir / "metadata.json"
     metadata_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -1192,7 +1192,7 @@ def _copy_hard_case_artifacts(record: dict[str, Any], target_dir: Path) -> list[
 def _artifact_path_from_url(url: str) -> Path | None:
     if not url.startswith("/storage/"):
         return None
-    candidate = (PROJECT_ROOT / url.lstrip("/")).resolve()
+    candidate = resolve_configured_path(url.lstrip("/")).resolve()
     allowed_bases = [UPLOADS_DIR.resolve(), OUTPUTS_DIR.resolve(), REPORTS_DIR.resolve()]
     if not any(_is_relative_to(candidate, base) for base in allowed_bases):
         return None
@@ -1309,7 +1309,7 @@ def _resolve_project_path(path_value: str) -> Path | None:
     path = Path(path_value)
     if path.is_absolute():
         return path
-    return PROJECT_ROOT / path
+    return resolve_configured_path(path)
 
 
 def _write_active_model_to_config(model_id: str) -> None:

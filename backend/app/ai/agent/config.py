@@ -72,7 +72,11 @@ def load_agent_config_from(path: str | Path) -> AgentConfig:
 def provider_runtime_values(config: AgentConfig) -> tuple[str, str, str]:
     """Return base URL, key, and model without logging or persisting them."""
     return (
-        os.getenv(config.base_url_env, "").strip() or config.base_url.strip(),
-        os.getenv(config.api_key_env, "").strip(),
-        os.getenv(config.model_env, "").strip() or config.model,
+        os.getenv("DEEPSEEK_BASE_URL", "").strip()
+        or os.getenv(config.base_url_env, "").strip()
+        or config.base_url.strip(),
+        os.getenv("DEEPSEEK_API_KEY", "").strip() or os.getenv(config.api_key_env, "").strip(),
+        os.getenv("DEEPSEEK_MODEL", "").strip()
+        or os.getenv(config.model_env, "").strip()
+        or config.model,
     )

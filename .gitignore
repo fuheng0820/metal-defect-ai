@@ -7,6 +7,8 @@ __pycache__/
 .venv/
 venv/
 env/
+.env
+.env.*
 
 # Local notebooks and editor state
 .ipynb_checkpoints/

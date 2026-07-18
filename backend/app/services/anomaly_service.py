@@ -14,7 +14,7 @@ from PIL import Image
 
 from ai_engine.anomaly.patchcore_detector import PatchCoreDetector, PatchCoreError, save_heatmap
 from backend.app.database.sqlite import fetch_all, fetch_one
-from backend.app.utils.paths import PROJECT_ROOT, path_to_url
+from backend.app.utils.paths import PROJECT_ROOT, path_to_url, resolve_project_path
 
 
 LOGGER = logging.getLogger(__name__)
@@ -245,7 +245,7 @@ def _active_model() -> dict[str, Any] | None:
 
 def _artifact_path(model: dict[str, Any]) -> Path:
     path = Path(str(model.get("artifact_path") or ""))
-    return (path if path.is_absolute() else PROJECT_ROOT / path).resolve()
+    return resolve_project_path(path).resolve()
 
 
 def _runtime_config() -> dict[str, Any]:

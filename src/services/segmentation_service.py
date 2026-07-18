@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -9,16 +10,15 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image
 
+from backend.app.utils.paths import MODELS_DIR, PROJECT_ROOT, resolve_project_path
 from .quantification_service import normalize_mask
 
 if TYPE_CHECKING:
     from PIL import Image as PILImage
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_SEGMENTATION_CHECKPOINT = (
-    PROJECT_ROOT / "results" / "severstal_segmentation_baseline" / "train" / "best_model.pt"
-)
+PERSISTENT_SEGMENTATION_CHECKPOINT = MODELS_DIR / "severstal_unet_best_model.pt"
+LEGACY_SEGMENTATION_CHECKPOINT = PROJECT_ROOT / "results" / "severstal_segmentation_baseline" / "train" / "best_model.pt"
 MODEL_NAME = "Severstal U-Net binary segmentation"
 INPUT_SIZE = "512x256"
 DEFAULT_INPUT_HEIGHT = 256
@@ -207,11 +207,13 @@ def build_overlay_image(image: PILImage.Image, mask: Any) -> PILImage.Image:
 
 def _resolve_checkpoint_path(checkpoint_path: str | Path | None) -> Path:
     if checkpoint_path is None:
-        return DEFAULT_SEGMENTATION_CHECKPOINT
+        if os.getenv("MATERIALINSPECT_STORAGE_ROOT", "").strip() or PERSISTENT_SEGMENTATION_CHECKPOINT.exists():
+            return PERSISTENT_SEGMENTATION_CHECKPOINT
+        return LEGACY_SEGMENTATION_CHECKPOINT
     path = Path(checkpoint_path)
     if path.is_absolute():
         return path
-    return PROJECT_ROOT / path
+    return resolve_project_path(path)
 
 
 def _status(

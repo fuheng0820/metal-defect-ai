@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.app.database.sqlite import execute
-from backend.app.utils.paths import PROJECT_ROOT
+from backend.app.utils.paths import PROJECT_ROOT, resolve_project_path
 
 
 DEFAULT_MODEL_PATH = PROJECT_ROOT / "storage" / "models" / "gc10_yolov8n_best.pt"
@@ -176,4 +176,4 @@ def _resolve_path(value: str | Path | None, default: Path) -> Path:
     path = Path(str(value))
     if path.is_absolute():
         return path
-    return PROJECT_ROOT / path
+    return resolve_project_path(path)

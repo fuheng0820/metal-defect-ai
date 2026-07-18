@@ -14,7 +14,7 @@ from typing import Any
 
 from backend.app.database.sqlite import get_connection
 from backend.app.services import record_service, review_service
-from backend.app.utils.paths import PROJECT_ROOT
+from backend.app.utils.paths import PROJECT_ROOT, resolve_project_path
 
 
 LOGGER = logging.getLogger(__name__)
@@ -439,7 +439,7 @@ def _image_exists(image_row: sqlite3.Row | None) -> bool:
         return False
     path = Path(image_row["path"])
     if not path.is_absolute():
-        path = PROJECT_ROOT / path
+        path = resolve_project_path(path)
     return path.is_file()
 
 

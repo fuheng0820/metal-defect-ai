@@ -182,7 +182,7 @@ def _append_event(connection: sqlite3.Connection, *, job_id: str, event_type: st
     if run_id is not None:
         output=connection.execute("SELECT output_relative_path FROM training_runs WHERE run_id=?",(run_id,)).fetchone()
         if output and output[0]:
-            relative=__import__("pathlib").Path(output[0]); root=(__import__("backend.app.utils.paths",fromlist=["PROJECT_ROOT"]).PROJECT_ROOT/relative/"logs")
+            relative=__import__("pathlib").Path(output[0]); root=(__import__("backend.app.utils.paths",fromlist=["resolve_project_path"]).resolve_project_path(relative)/"logs")
             if not relative.is_absolute() and ".." not in relative.parts and root.is_dir():
                 try:
                     from backend.app.training.run_logs import RunLogWriter

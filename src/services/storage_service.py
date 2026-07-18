@@ -13,12 +13,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from backend.app.utils.paths import PROJECT_ROOT, RUNTIME_DIR
+
 if TYPE_CHECKING:
     from PIL import Image
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-RUNTIME_DIR = PROJECT_ROOT / "runtime"
 UPLOADS_DIR = RUNTIME_DIR / "uploads"
 PREDICTIONS_DIR = RUNTIME_DIR / "predictions"
 REPORTS_DIR = RUNTIME_DIR / "reports"

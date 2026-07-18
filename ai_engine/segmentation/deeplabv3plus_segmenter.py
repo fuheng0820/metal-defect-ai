@@ -11,10 +11,10 @@ from typing import Any
 
 import yaml
 
+from backend.app.utils.paths import MODELS_DIR, PROJECT_ROOT, resolve_project_path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MODEL_CONFIG_PATH = PROJECT_ROOT / "configs" / "model_config.yaml"
-DEFAULT_WEIGHTS_PATH = PROJECT_ROOT / "storage" / "models" / "deeplabv3plus_resnet50_defect.pth"
+DEFAULT_WEIGHTS_PATH = MODELS_DIR / "deeplabv3plus_resnet50_defect.pth"
 
 
 def get_deeplabv3plus_status() -> dict[str, Any]:
@@ -78,5 +78,4 @@ def _resolve_path(value: Any) -> Path | None:
     if not value:
         return None
     path = Path(str(value))
-    return path if path.is_absolute() else PROJECT_ROOT / path
-
+    return resolve_project_path(path)

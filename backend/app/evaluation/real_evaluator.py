@@ -15,12 +15,13 @@ import yaml
 from backend.app.services import dataset_center_service as datasets
 from backend.app.services import evaluation_platform_service as service
 from backend.app.training.materialization import load_verified_manifest, materialize
+from backend.app.utils.paths import RUNTIME_DIR
 
 
 def evaluate(evaluation: dict[str, Any]) -> dict[str, Any]:
     """Worker callback. The child receives only verified registered artifacts and frozen data."""
     run, artifact = service.verify_training_source(evaluation["source_run_id"], evaluation["source_artifact_id"])
-    root = (service.PROJECT_ROOT / "runtime" / "evaluations" / evaluation["evaluation_id"]).resolve()
+    root = (RUNTIME_DIR / "evaluations" / evaluation["evaluation_id"]).resolve()
     for name in ("input", "logs", "predictions", "failure_cases", "metrics", "artifacts", "state"):
         (root / name).mkdir(parents=True, exist_ok=True)
     manifest_bytes, _ = datasets.read_manifest(evaluation["evaluation_dataset_version_id"])

@@ -13,7 +13,7 @@ from backend.app.database.sqlite import get_connection
 from backend.app.model_release import runtime
 from backend.app.services import evaluation_platform_service as evaluations
 from backend.app.training.artifacts import sha256_file
-from backend.app.utils.paths import PROJECT_ROOT
+from backend.app.utils.paths import MODELS_DIR, PROJECT_ROOT, resolve_project_path, storage_reference
 
 
 class ModelReleaseError(RuntimeError):
@@ -37,9 +37,9 @@ def config()->dict[str,Any]:
 
 
 def _registry_root(cfg:dict[str,Any])->Path:
-    value=Path(os.getenv("MATERIALINSPECT_MODEL_REGISTRY_ROOT",str(cfg["registry_root"])));root=(value if value.is_absolute() else PROJECT_ROOT/value).resolve()
+    value=Path(os.getenv("MATERIALINSPECT_MODEL_REGISTRY_ROOT",str(cfg["registry_root"])));root=resolve_project_path(value).resolve()
     if os.getenv("MATERIALINSPECT_ISOLATED_ACCEPTANCE")!="1":
-        try:root.relative_to((PROJECT_ROOT/"storage/models/registry").resolve())
+        try:root.relative_to((MODELS_DIR/"registry").resolve())
         except ValueError as exc:raise ModelReleaseError("MODEL_REGISTRY_WRITE_FAILED","registry root is outside controlled model storage",503) from exc
     return root
 
@@ -157,7 +157,9 @@ def register_release(release_id:str,expected:int,actor_id:str|None=None,request_
         for path in sorted(p for p in temporary.rglob("*") if p.is_file()):files.append({"relative_path":path.relative_to(temporary).as_posix(),"sha256":sha256_file(path),"size_bytes":path.stat().st_size})
         manifest={"schema_version":"registered-model-manifest-v1","release_id":release_id,"model_id":release["model_id"],"version":release["version"],"task_type":release["task_type"],"model_family":release["model_family"],"adapter_id":release["adapter_id"],"model_artifact_relative_path":model_relative.as_posix(),"source_artifact_sha256":artifact["sha256"],"source_artifact_manifest_sha256":run["artifact_manifest_sha256"],"files":files}
         _write_json(temporary/"model_manifest.json",manifest);manifest_sha=sha256_file(temporary/"model_manifest.json");base.mkdir(parents=True,exist_ok=True);temporary.replace(final)
-        relative=final.relative_to(_registry_root(cfg)).as_posix();artifact_relative=(final/model_relative).relative_to(PROJECT_ROOT).as_posix() if str(final).startswith(str(PROJECT_ROOT)) else relative+"/"+model_relative.as_posix()
+        relative=final.relative_to(_registry_root(cfg)).as_posix()
+        try:artifact_relative=storage_reference(final/model_relative)
+        except ValueError:artifact_relative=relative+"/"+model_relative.as_posix()
         algorithm={"detection":"YOLO","segmentation":"DeepLabV3+","anomaly_detection":"PatchCore"}[release["task_type"]]
         with get_connection() as c:
             c.execute("BEGIN IMMEDIATE")

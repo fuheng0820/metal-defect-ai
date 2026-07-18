@@ -140,7 +140,8 @@ def run_image_inference(
             else:
                 _remove_incomplete_artifacts(upload_dir, output_dir)
                 raise InferenceUnavailableError(
-                    f"真实快速检测不可用，正式模式已禁止生成 mock 结果。原因：{engine_result.get('message', 'real inference failed')}"
+                    "模型权重未配置或真实推理不可用；系统不会生成 mock 结果。"
+                    f"原因：{engine_result.get('message', 'real inference failed')}"
                 )
     else:
         _remove_incomplete_artifacts(upload_dir, output_dir)

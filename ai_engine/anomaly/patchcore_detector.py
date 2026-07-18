@@ -22,9 +22,10 @@ from PIL import Image
 from torch import nn
 from torchvision import models, transforms
 
+from backend.app.utils.paths import PROJECT_ROOT, resolve_project_path
+
 
 ARTIFACT_VERSION = "patchcore-baseline-v1"
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MODEL_CONFIG_PATH = PROJECT_ROOT / "configs" / "model_config.yaml"
 REQUIRED_ARTIFACTS = (
     "config.json",
@@ -420,7 +421,7 @@ def get_patchcore_status(model_dir: str | Path | None = None) -> dict[str, Any]:
         configured_path = configured.get("model_dir")
         if configured_path:
             candidate = Path(str(configured_path))
-            model_dir = candidate if candidate.is_absolute() else PROJECT_ROOT / candidate
+            model_dir = resolve_project_path(candidate)
     directory = Path(model_dir).resolve() if model_dir else None
     missing = [name for name in REQUIRED_ARTIFACTS if directory and not (directory / name).is_file()]
     if not configured_enabled:

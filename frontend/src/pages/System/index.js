@@ -10,7 +10,9 @@ export async function renderSystem(root) {
     api.get("/api/system/settings"),
   ]);
   const quality = health.image_quality_v1 || {};
+  const weightsStatus = health.model_weights_status || "模型权重未配置";
   root.innerHTML = `
+    ${health.model_weights_configured === false ? `<section class="panel notice-frozen"><strong>${escapeHtml(weightsStatus)}</strong><p class="muted">管理页面仍可使用；真实检测接口将在权重配置完成前返回明确错误，不会生成 mock 结果。</p></section>` : ""}
     <section class="panel assistant-system-entry"><div class="section-heading"><div><h2>系统健康只读分析</h2><p class="muted">仅跳转并选择当前系统状态，不会自动提交问题。</p></div><a class="button secondary assistant-entry-link" href="#/Assistant?include_system_status=true">AI分析（只读）</a></div></section>
     <section class="grid cols-3">
       <div class="metric"><div class="label">系统状态</div><div class="value">${escapeHtml(health.status)}</div></div>

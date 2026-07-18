@@ -13,7 +13,7 @@ from typing import Any
 from backend.app.database.sqlite import get_connection
 from backend.app.services import dataset_center_service as datasets
 from backend.app.training.artifacts import sha256_file
-from backend.app.utils.paths import PROJECT_ROOT
+from backend.app.utils.paths import PROJECT_ROOT, RUNTIME_DIR, resolve_project_path
 
 
 class EvaluationError(RuntimeError):
@@ -92,8 +92,12 @@ def _artifact(artifact_id:str)->dict[str,Any]:
 def _safe_run_root(run:dict[str,Any])->Path:
     relative=Path(str(run.get("output_relative_path") or ""))
     if not relative.parts or relative.is_absolute() or ".." in relative.parts:raise EvaluationError("TRAINING_RUN_ARTIFACT_INCONSISTENT","source run output root is unavailable",422)
-    root=(PROJECT_ROOT/relative).resolve()
-    try:root.relative_to(PROJECT_ROOT.resolve())
+    root=resolve_project_path(relative).resolve()
+    legacy_root=(PROJECT_ROOT/relative).resolve()
+    if not root.exists() and legacy_root.exists():root=legacy_root
+    try:
+        if root.is_relative_to(RUNTIME_DIR.resolve()):pass
+        else:root.relative_to(PROJECT_ROOT.resolve())
     except ValueError as exc:raise EvaluationError("TRAINING_RUN_ARTIFACT_INCONSISTENT","source run output root is unsafe",422) from exc
     return root
 
@@ -264,7 +268,7 @@ def complete_evaluation(evaluation_id:str,metrics:dict[str,Any],per_class:dict[s
     current=get_evaluation(evaluation_id)
     if current["status"] not in {"preparing","running"}:raise EvaluationError("EVALUATION_STATE_CONFLICT","worker can complete only an active evaluation",409)
     _metric_schema(current["task_type"],metrics,per_class,limitations)
-    root=(PROJECT_ROOT/"runtime"/"evaluations"/evaluation_id).resolve();root.mkdir(parents=True,exist_ok=True)
+    root=(RUNTIME_DIR/"evaluations"/evaluation_id).resolve();root.mkdir(parents=True,exist_ok=True)
     records=[]
     for spec in artifact_specs:
         relative=Path(str(spec["relative_path"]));path=(root/relative).resolve()
@@ -314,8 +318,12 @@ def _active_baseline(task_type:str)->dict[str,Any]|None:
 def _baseline_artifact_sha(model:dict[str,Any])->str|None:
     relative=Path(str(model.get("artifact_path") or ""))
     if not relative.parts or relative.is_absolute() or ".." in relative.parts:return None
-    path=(PROJECT_ROOT/relative).resolve()
-    try:path.relative_to(PROJECT_ROOT.resolve())
+    path=resolve_project_path(relative).resolve()
+    legacy_path=(PROJECT_ROOT/relative).resolve()
+    if not path.exists() and legacy_path.exists():path=legacy_path
+    try:
+        if path.is_relative_to(resolve_project_path(relative.parts[0]).resolve()):pass
+        else:path.relative_to(PROJECT_ROOT.resolve())
     except ValueError:return None
     return sha256_file(path) if path.is_file() and not path.is_symlink() else None
 

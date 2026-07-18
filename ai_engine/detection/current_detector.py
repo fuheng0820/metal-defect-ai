@@ -97,7 +97,7 @@ def run_current_detection(image: Image.Image, detector_id: str | None = None) ->
 
     return {
         "success": False,
-        "message": "Neither the requested YOLO detector nor the U-Net fallback is available.",
+        "message": "模型权重未配置：目标检测权重和分割模型权重均不可用。",
         "detector_used": "Unavailable",
         "segmenter_used": "Unavailable",
         "yolo_available": False,
