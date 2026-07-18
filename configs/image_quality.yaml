@@ -1,0 +1,199 @@
+config_version: "1.0"
+assessment_version: "1.0"
+image_quality_gate_mode: enforce
+enforcement_scope: technical_only
+enforcement_policy:
+  technical_hard_block:
+    - IMAGE_DECODE_FAILED
+    - IMAGE_EMPTY
+    - IMAGE_TOO_SMALL
+    - IMAGE_TOO_LARGE
+    - IMAGE_UNSUPPORTED_CHANNELS
+    - IMAGE_FILE_TOO_LARGE
+    - IMAGE_NEAR_UNIFORM
+    - IMAGE_LOW_INFORMATION
+    - IMAGE_QUALITY_EVALUATION_FAILED
+  provisional_non_blocking:
+    - IMAGE_LOW_BRIGHTNESS
+    - IMAGE_HIGH_BRIGHTNESS
+    - IMAGE_LOW_CONTRAST
+    - IMAGE_BLURRED
+    - IMAGE_DARK_CLIPPING
+    - IMAGE_BRIGHT_CLIPPING
+    - IMAGE_ASPECT_RATIO_OUT_OF_RANGE
+    - IMAGE_METADATA_INCOMPLETE
+    - IMAGE_ALPHA_EXCESSIVE
+supported_formats: [JPEG, PNG, BMP, TIFF, WEBP]
+supported_modes: [L, RGB, RGBA]
+limits:
+  max_file_size_bytes: 20971520
+  max_pixel_count: 40000000
+  min_width: 32
+  min_height: 32
+thresholds:
+  brightness_warning_min: 40.0
+  brightness_warning_max: 215.0
+  dark_pixel_value_max: 20
+  bright_pixel_value_min: 235
+  dark_pixel_ratio_warning: 0.50
+  bright_pixel_ratio_warning: 0.50
+  contrast_warning_min: 25.0
+  sharpness_warning_min: 30.0
+weights:
+  brightness: 0.20
+  exposure: 0.25
+  contrast: 0.25
+  sharpness: 0.30
+policy:
+  hard_reject_checks: [file_size, dimensions, pixel_count, format, image_mode]
+  soft_warning_checks: [brightness, dark_exposure, bright_exposure, contrast, sharpness]
+
+# Contract-only policy for Task 10A. The legacy keys above remain unchanged because
+# existing upload, inference, and PatchCore code still reads them. This section is
+# intentionally not connected to those runtime paths.
+quality_gate_v1:
+  config_version: "1.0.0-provisional"
+  schema_version: "1.0"
+  evaluator_version: "image-quality-evaluator-v1.0.0"
+  enabled: true
+  provisional: true
+  metric_parameters:
+    percentile_low: 1.0
+    percentile_high: 99.0
+    clipped_dark_max: 20.0
+    clipped_bright_min: 235.0
+    near_uniform_gradient_max: 2.0
+    edge_gradient_min: 20.0
+    grayscale_tolerance: 2.0
+  decision_mapping:
+    pass: allow_inference
+    warning: allow_with_review
+    reject: block_inference
+    unavailable: unavailable
+    failed: unavailable
+  profiles:
+    inference:
+      dimensions:
+        min_width_px: 32
+        min_height_px: 32
+        max_width_px: 12000
+        max_height_px: 12000
+        max_pixel_count: 40000000
+      aspect_ratio:
+        reject: {min: 0.05, max: 20.0}
+      file_size:
+        reject_max_bytes: 20971520
+      channels:
+        supported: [1, 3, 4]
+      metrics:
+        mean_brightness:
+          direction: range
+          warning: {min: 40.0, max: 215.0}
+          reject: {min: 5.0, max: 250.0}
+          warning_issue: IMAGE_LOW_BRIGHTNESS
+          warning_low_issue: IMAGE_LOW_BRIGHTNESS
+          warning_high_issue: IMAGE_HIGH_BRIGHTNESS
+          reject_issue: IMAGE_LOW_BRIGHTNESS
+          reject_low_issue: IMAGE_LOW_BRIGHTNESS
+          reject_high_issue: IMAGE_HIGH_BRIGHTNESS
+          reject_blocking: true
+          recommended_action: Retake the image with controlled illumination and exposure.
+        contrast_std:
+          direction: min
+          warning: {min: 25.0}
+          reject: {min: 1.0}
+          warning_issue: IMAGE_LOW_CONTRAST
+          reject_issue: IMAGE_LOW_INFORMATION
+          reject_blocking: true
+          recommended_action: Improve illumination uniformity or camera contrast settings.
+        sharpness_laplacian_variance:
+          direction: min
+          warning: {min: 30.0}
+          reject: {min: 1.0}
+          warning_issue: IMAGE_BLURRED
+          reject_issue: IMAGE_LOW_INFORMATION
+          reject_blocking: false
+          recommended_action: Stabilize focus and acquisition distance, then retake if possible.
+        clipped_dark_ratio:
+          direction: max
+          warning: {max: 0.50}
+          reject: {max: 0.98}
+          warning_issue: IMAGE_DARK_CLIPPING
+          reject_issue: IMAGE_LOW_INFORMATION
+          reject_blocking: true
+          recommended_action: Increase exposure without saturating reflective regions.
+        clipped_bright_ratio:
+          direction: max
+          warning: {max: 0.50}
+          reject: {max: 0.98}
+          warning_issue: IMAGE_BRIGHT_CLIPPING
+          reject_issue: IMAGE_LOW_INFORMATION
+          reject_blocking: true
+          recommended_action: Reduce exposure or glare and retake the image.
+        near_uniform_ratio:
+          direction: max
+          warning: {max: 0.90}
+          reject: {max: 0.995}
+          warning_issue: IMAGE_NEAR_UNIFORM
+          reject_issue: IMAGE_NEAR_UNIFORM
+          reject_blocking: true
+          recommended_action: Verify that the material surface is visible and correctly framed.
+        entropy:
+          direction: min
+          warning: {min: 2.0}
+          reject: {min: 0.05}
+          warning_issue: IMAGE_LOW_INFORMATION
+          reject_issue: IMAGE_LOW_INFORMATION
+          reject_blocking: true
+          recommended_action: Verify acquisition, focus, and that useful surface content is present.
+        alpha_fraction:
+          direction: max
+          warning: {max: 0.10}
+          reject: {max: 0.95}
+          warning_issue: IMAGE_ALPHA_EXCESSIVE
+          reject_issue: IMAGE_ALPHA_EXCESSIVE
+          reject_blocking: true
+          recommended_action: Flatten transparency onto a valid image background.
+    patchcore_samples:
+      dimensions:
+        min_width_px: 64
+        min_height_px: 64
+        max_width_px: 12000
+        max_height_px: 12000
+        max_pixel_count: 40000000
+      aspect_ratio:
+        reject: {min: 0.05, max: 20.0}
+      file_size:
+        reject_max_bytes: 20971520
+      channels:
+        supported: [1, 3, 4]
+      metrics:
+        mean_brightness:
+          direction: range
+          warning: {min: 35.0, max: 220.0}
+          reject: {min: 5.0, max: 250.0}
+          warning_issue: IMAGE_LOW_BRIGHTNESS
+          warning_low_issue: IMAGE_LOW_BRIGHTNESS
+          warning_high_issue: IMAGE_HIGH_BRIGHTNESS
+          reject_issue: IMAGE_LOW_BRIGHTNESS
+          reject_low_issue: IMAGE_LOW_BRIGHTNESS
+          reject_high_issue: IMAGE_HIGH_BRIGHTNESS
+          reject_blocking: true
+          recommended_action: Retake the sample under the PatchCore acquisition protocol.
+        contrast_std:
+          direction: min
+          warning: {min: 20.0}
+          reject: {min: 1.0}
+          warning_issue: IMAGE_LOW_CONTRAST
+          reject_issue: IMAGE_LOW_INFORMATION
+          reject_blocking: true
+          recommended_action: Review the sample against the PatchCore acquisition protocol.
+        sharpness_laplacian_variance:
+          direction: min
+          warning: {min: 25.0}
+          reject: {min: 1.0}
+          warning_issue: IMAGE_BLURRED
+          reject_issue: IMAGE_LOW_INFORMATION
+          reject_blocking: false
+          recommended_action: Review focus before admitting the sample to training.
+  dataset_specific_overrides: {}

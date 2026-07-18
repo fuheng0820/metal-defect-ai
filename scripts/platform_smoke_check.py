@@ -38,6 +38,9 @@ def main() -> int:
         health = client.get("/api/system/health")
         issues.extend(_assert_response(health, 200, "system health"))
 
+        demo_status = client.get("/api/system/demo-status")
+        issues.extend(_assert_response(demo_status, 200, "demo status"))
+
         models = client.get("/api/models")
         issues.extend(_assert_response(models, 200, "model registry"))
         if models.status_code == 200:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -10,7 +11,14 @@ from typing import Any
 
 import yaml
 
+from backend.app.database.dataset_center_migration import apply_dataset_center_migration
+from backend.app.database.training_center_migration import apply_training_center_migration
+from backend.app.database.evaluation_platform_migration import apply_evaluation_platform_migration
+from backend.app.database.model_release_migration import apply_model_release_migration
 from backend.app.utils.paths import DATABASE_PATH, PROJECT_ROOT, ensure_storage_dirs
+
+
+LOGGER = logging.getLogger(__name__)
 
 
 def get_connection() -> sqlite3.Connection:
@@ -46,6 +54,12 @@ def initialize_database() -> None:
                 status TEXT,
                 metrics_json TEXT,
                 artifact_path TEXT,
+                artifact_version TEXT,
+                config_digest TEXT,
+                metadata_json TEXT,
+                validated INTEGER DEFAULT 0,
+                validation_error TEXT,
+                validated_at TEXT,
                 is_active INTEGER DEFAULT 0,
                 created_at TEXT
             );
@@ -73,6 +87,8 @@ def initialize_database() -> None:
                 mode TEXT,
                 is_mock INTEGER DEFAULT 0,
                 result_json TEXT,
+                schema_version TEXT,
+                result_v1_json TEXT,
                 image_url TEXT,
                 result_image_url TEXT,
                 mask_image_url TEXT,
@@ -162,7 +178,9 @@ def _seed_models(connection: sqlite3.Connection) -> None:
         [(model_id,) for model_id in _retired_model_ids()],
     )
     if active_model:
-        connection.execute("UPDATE models SET is_active = 0")
+        connection.execute(
+            "UPDATE models SET is_active = 0 WHERE task_type IN ('detection', 'object_detection')"
+        )
 
     for model in model_rows:
         model_id = str(model.get("id"))
@@ -333,6 +351,22 @@ def _read_yaml(path: Path) -> dict[str, Any]:
 
 
 def _apply_schema_migrations(connection: sqlite3.Connection) -> None:
+    apply_dataset_center_migration(connection)
+    apply_training_center_migration(connection)
+    apply_evaluation_platform_migration(connection)
+    apply_model_release_migration(connection)
+    model_columns = {row[1] for row in connection.execute("PRAGMA table_info(models)").fetchall()}
+    _add_column_if_missing(connection, "models", model_columns, "artifact_version", "TEXT")
+    _add_column_if_missing(connection, "models", model_columns, "config_digest", "TEXT")
+    _add_column_if_missing(connection, "models", model_columns, "metadata_json", "TEXT")
+    _add_column_if_missing(connection, "models", model_columns, "validated", "INTEGER DEFAULT 0")
+    _add_column_if_missing(connection, "models", model_columns, "validation_error", "TEXT")
+    _add_column_if_missing(connection, "models", model_columns, "validated_at", "TEXT")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_models_task_active ON models(task_type, is_active)")
+    connection.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_patchcore ON models(task_type) WHERE is_active = 1 AND task_type = 'anomaly_detection'"
+    )
+
     columns = {row[1] for row in connection.execute("PRAGMA table_info(datasets)").fetchall()}
     if "dataset_path" not in columns:
         connection.execute("ALTER TABLE datasets ADD COLUMN dataset_path TEXT")
@@ -346,6 +380,8 @@ def _apply_schema_migrations(connection: sqlite3.Connection) -> None:
         connection.execute("ALTER TABLE inference_records ADD COLUMN legacy_reason TEXT")
     if "archived_at" not in inference_columns:
         connection.execute("ALTER TABLE inference_records ADD COLUMN archived_at TEXT")
+    _add_column_if_missing(connection, "inference_records", inference_columns, "schema_version", "TEXT")
+    _add_column_if_missing(connection, "inference_records", inference_columns, "result_v1_json", "TEXT")
 
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_inference_records_created_at ON inference_records(created_at DESC)"
@@ -365,6 +401,333 @@ def _apply_schema_migrations(connection: sqlite3.Connection) -> None:
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_hard_cases_type_created ON hard_cases(case_type, created_at DESC)"
     )
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS review_tasks (
+            review_id TEXT PRIMARY KEY,
+            record_id TEXT NOT NULL UNIQUE,
+            status TEXT NOT NULL CHECK (status IN ('pending', 'in_review', 'completed', 'cancelled')),
+            priority TEXT NOT NULL CHECK (priority IN ('low', 'medium', 'high', 'urgent')),
+            reasons_json TEXT NOT NULL DEFAULT '[]',
+            source TEXT NOT NULL CHECK (source IN ('confidence', 'risk', 'manual', 'combined')),
+            assigned_to TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            started_at TEXT,
+            completed_at TEXT,
+            outcome TEXT CHECK (outcome IS NULL OR outcome IN ('confirmed', 'corrected', 'unresolved', 'rejected')),
+            final_label TEXT,
+            review_note TEXT,
+            conclusion_json TEXT,
+            cancel_reason TEXT,
+            row_version INTEGER NOT NULL DEFAULT 1 CHECK (row_version >= 1),
+            FOREIGN KEY(record_id) REFERENCES inference_records(record_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS review_events (
+            event_id TEXT PRIMARY KEY,
+            review_id TEXT NOT NULL,
+            event_type TEXT NOT NULL CHECK (event_type IN ('CREATED', 'STARTED', 'COMPLETED', 'CANCELLED')),
+            from_status TEXT,
+            to_status TEXT,
+            actor_id TEXT,
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY(review_id) REFERENCES review_tasks(review_id)
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_review_tasks_record_id ON review_tasks(record_id);
+        CREATE INDEX IF NOT EXISTS idx_review_tasks_status_priority ON review_tasks(status, priority, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_review_events_review_created ON review_events(review_id, created_at, event_id);
+        """
+    )
+    review_columns = {row[1] for row in connection.execute("PRAGMA table_info(review_tasks)").fetchall()}
+    _add_column_if_missing(connection, "review_tasks", review_columns, "conclusion_json", "TEXT")
+    _add_column_if_missing(connection, "review_tasks", review_columns, "cancel_reason", "TEXT")
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS case_candidates (
+            candidate_id TEXT PRIMARY KEY,
+            record_id TEXT NOT NULL,
+            review_id TEXT NOT NULL UNIQUE,
+            status TEXT NOT NULL CHECK (status IN ('pending_review', 'approved', 'rejected', 'archived')),
+            candidate_type TEXT NOT NULL CHECK (candidate_type IN ('confirmed_case', 'corrected_case', 'false_positive_case', 'unresolved_case', 'rejected_sample', 'mixed_case')),
+            material_type TEXT,
+            process_type TEXT,
+            source_model_id TEXT,
+            source_model_version TEXT,
+            image_id TEXT,
+            image_url TEXT,
+            original_prediction_json TEXT NOT NULL,
+            review_conclusion_json TEXT NOT NULL,
+            training_eligibility TEXT NOT NULL CHECK (training_eligibility IN ('eligible', 'conditionally_eligible', 'not_eligible', 'unknown')),
+            task_eligibility_json TEXT NOT NULL,
+            eligibility_reasons_json TEXT NOT NULL DEFAULT '[]',
+            class_summary_json TEXT NOT NULL,
+            normalized_class TEXT,
+            normalized_class_json TEXT,
+            class_validation_status TEXT NOT NULL CHECK (class_validation_status IN ('validated', 'unvalidated', 'unknown', 'invalid')),
+            class_validation_message TEXT,
+            approval_note TEXT,
+            rejection_reason TEXT,
+            archive_note TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            approved_at TEXT,
+            rejected_at TEXT,
+            archived_at TEXT,
+            row_version INTEGER NOT NULL DEFAULT 1 CHECK (row_version >= 1),
+            FOREIGN KEY(record_id) REFERENCES inference_records(record_id),
+            FOREIGN KEY(review_id) REFERENCES review_tasks(review_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS case_candidate_events (
+            event_id TEXT PRIMARY KEY,
+            candidate_id TEXT NOT NULL,
+            event_type TEXT NOT NULL CHECK (event_type IN ('CREATED', 'APPROVED', 'REJECTED', 'ARCHIVED')),
+            from_status TEXT,
+            to_status TEXT,
+            actor_id TEXT,
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY(candidate_id) REFERENCES case_candidates(candidate_id)
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_case_candidates_review_id ON case_candidates(review_id);
+        CREATE INDEX IF NOT EXISTS idx_case_candidates_filters ON case_candidates(status, candidate_type, training_eligibility, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_case_candidates_record_id ON case_candidates(record_id);
+        CREATE INDEX IF NOT EXISTS idx_case_candidate_events_candidate_created ON case_candidate_events(candidate_id, created_at, event_id);
+        """
+    )
+    candidate_columns = {row[1] for row in connection.execute("PRAGMA table_info(case_candidates)").fetchall()}
+    _add_column_if_missing(connection, "case_candidates", candidate_columns, "normalized_class", "TEXT")
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS cases (
+            case_id TEXT PRIMARY KEY,
+            candidate_id TEXT NOT NULL UNIQUE,
+            record_id TEXT NOT NULL,
+            review_id TEXT NOT NULL,
+            case_version INTEGER NOT NULL DEFAULT 1 CHECK (case_version >= 1),
+            status TEXT NOT NULL CHECK (status IN ('draft', 'published', 'archived')),
+            case_type TEXT NOT NULL CHECK (case_type IN ('confirmed_case', 'corrected_case', 'false_positive_case', 'unresolved_case', 'rejected_sample', 'mixed_case')),
+            title TEXT,
+            material_type TEXT,
+            material_grade TEXT,
+            process_type TEXT,
+            batch_id TEXT,
+            equipment_info TEXT,
+            final_class_summary_json TEXT NOT NULL,
+            defect_summary_json TEXT NOT NULL,
+            geometry_summary_json TEXT NOT NULL,
+            quality_summary_json TEXT NOT NULL,
+            risk_summary_json TEXT NOT NULL,
+            confidence_summary_json TEXT NOT NULL,
+            model_summary_json TEXT NOT NULL,
+            source_image_ref TEXT,
+            artifact_refs_json TEXT NOT NULL,
+            review_conclusion_json TEXT NOT NULL,
+            candidate_summary_json TEXT NOT NULL,
+            task_eligibility_json TEXT NOT NULL,
+            evidence_status TEXT NOT NULL CHECK (evidence_status IN ('sufficient', 'partial', 'insufficient', 'unknown')),
+            training_relevance TEXT NOT NULL CHECK (training_relevance IN ('recommended', 'conditional', 'not_recommended', 'unknown')),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            published_at TEXT,
+            archived_at TEXT,
+            row_version INTEGER NOT NULL DEFAULT 1 CHECK (row_version >= 1),
+            FOREIGN KEY(candidate_id) REFERENCES case_candidates(candidate_id),
+            FOREIGN KEY(record_id) REFERENCES inference_records(record_id),
+            FOREIGN KEY(review_id) REFERENCES review_tasks(review_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS case_versions (
+            version_id TEXT PRIMARY KEY,
+            case_id TEXT NOT NULL,
+            case_version INTEGER NOT NULL CHECK (case_version >= 1),
+            snapshot_json TEXT NOT NULL,
+            change_note TEXT NOT NULL,
+            actor_id TEXT,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY(case_id) REFERENCES cases(case_id),
+            UNIQUE(case_id, case_version)
+        );
+
+        CREATE TABLE IF NOT EXISTS case_events (
+            event_id TEXT PRIMARY KEY,
+            case_id TEXT NOT NULL,
+            event_type TEXT NOT NULL CHECK (event_type IN ('CASE_CREATED', 'CASE_UPDATED', 'CASE_PUBLISHED', 'CASE_ARCHIVED')),
+            from_status TEXT,
+            to_status TEXT,
+            case_version INTEGER NOT NULL CHECK (case_version >= 1),
+            actor_id TEXT,
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY(case_id) REFERENCES cases(case_id)
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_cases_candidate_id ON cases(candidate_id);
+        CREATE INDEX IF NOT EXISTS idx_cases_filters ON cases(status, case_type, training_relevance, evidence_status, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_cases_material_process ON cases(material_type, process_type);
+        CREATE INDEX IF NOT EXISTS idx_cases_record_id ON cases(record_id);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_case_versions_case_version ON case_versions(case_id, case_version);
+        CREATE INDEX IF NOT EXISTS idx_case_events_case_created ON case_events(case_id, created_at, event_id);
+        """
+    )
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS patchcore_samples (
+            sample_id TEXT PRIMARY KEY,
+            image_id TEXT,
+            source_record_id TEXT,
+            source_case_id TEXT,
+            source_type TEXT NOT NULL CHECK (source_type IN ('production_capture', 'laboratory_capture', 'formal_case', 'public_dataset', 'legacy_upload', 'synthetic_test')),
+            source_dataset TEXT,
+            source_group TEXT,
+            license_json TEXT NOT NULL DEFAULT '{}',
+            status TEXT NOT NULL CHECK (status IN ('uploaded', 'quality_checked', 'pending_review', 'reviewed', 'excluded', 'archived')),
+            whole_image_label TEXT NOT NULL CHECK (whole_image_label IN ('good', 'anomaly', 'uncertain', 'unreviewed')),
+            label_scope TEXT NOT NULL DEFAULT 'whole_image' CHECK (label_scope = 'whole_image'),
+            material_type TEXT NOT NULL,
+            material_grade TEXT,
+            process_type TEXT NOT NULL,
+            batch_id TEXT,
+            production_line TEXT,
+            acquisition_device TEXT,
+            camera_position TEXT,
+            illumination TEXT,
+            magnification TEXT,
+            acquisition_time TEXT,
+            image_path TEXT NOT NULL,
+            image_url TEXT NOT NULL,
+            original_filename TEXT NOT NULL,
+            asset_role TEXT NOT NULL,
+            image_sha256 TEXT NOT NULL,
+            perceptual_hash TEXT,
+            duplicate_group TEXT,
+            quality_status TEXT NOT NULL,
+            quality_json TEXT NOT NULL,
+            inclusion_status TEXT NOT NULL,
+            exclusion_reasons_json TEXT NOT NULL DEFAULT '[]',
+            conflict_status TEXT NOT NULL DEFAULT 'none' CHECK (conflict_status IN ('none', 'potential', 'confirmed')),
+            conflict_reasons_json TEXT NOT NULL DEFAULT '[]',
+            intended_usage TEXT NOT NULL CHECK (intended_usage IN ('training_good', 'validation_good', 'validation_anomaly', 'test_good', 'test_anomaly', 'holdout', 'excluded', 'unassigned')),
+            known_anomaly_class TEXT,
+            anomaly_is_local INTEGER,
+            review_note TEXT,
+            reviewed_at TEXT,
+            archived_at TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            row_version INTEGER NOT NULL DEFAULT 1 CHECK (row_version >= 1)
+        );
+
+        CREATE TABLE IF NOT EXISTS patchcore_sample_events (
+            event_id TEXT PRIMARY KEY,
+            sample_id TEXT NOT NULL,
+            event_type TEXT NOT NULL CHECK (event_type IN ('SAMPLE_UPLOADED', 'QUALITY_CHECKED', 'REVIEW_STARTED', 'LABELED_GOOD', 'LABELED_ANOMALY', 'LABELED_UNCERTAIN', 'SAMPLE_EXCLUDED', 'SAMPLE_ARCHIVED', 'SAMPLE_RESTORED_AFTER_ROUTING_FIX', 'REREVIEW_REQUESTED')),
+            from_status TEXT,
+            to_status TEXT,
+            actor_id TEXT,
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY(sample_id) REFERENCES patchcore_samples(sample_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_patchcore_samples_filters
+            ON patchcore_samples(status, whole_image_label, source_type, quality_status, intended_usage, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_patchcore_samples_material_process
+            ON patchcore_samples(material_type, process_type, batch_id);
+        CREATE INDEX IF NOT EXISTS idx_patchcore_samples_sha256 ON patchcore_samples(image_sha256);
+        CREATE INDEX IF NOT EXISTS idx_patchcore_samples_duplicate_group ON patchcore_samples(duplicate_group);
+        CREATE INDEX IF NOT EXISTS idx_patchcore_sample_events_created
+            ON patchcore_sample_events(sample_id, created_at, event_id);
+        """
+    )
+    _migrate_patchcore_sample_event_types(connection)
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS patchcore_experiment_runs (
+            run_id TEXT PRIMARY KEY,
+            model_id TEXT NOT NULL,
+            dataset_version TEXT,
+            source_image_name TEXT NOT NULL,
+            source_image_sha256 TEXT NOT NULL,
+            source_image_ref TEXT,
+            status TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed')),
+            anomaly_score REAL,
+            threshold REAL,
+            is_anomalous INTEGER,
+            provisional INTEGER NOT NULL DEFAULT 1,
+            heatmap_ref TEXT,
+            overlay_ref TEXT,
+            duration_ms REAL,
+            device TEXT,
+            warnings_json TEXT NOT NULL DEFAULT '[]',
+            error_code TEXT,
+            error_message TEXT,
+            created_at TEXT NOT NULL,
+            completed_at TEXT,
+            FOREIGN KEY(model_id) REFERENCES models(id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_patchcore_experiment_runs_created
+            ON patchcore_experiment_runs(created_at DESC, run_id DESC);
+        CREATE INDEX IF NOT EXISTS idx_patchcore_experiment_runs_model_created
+            ON patchcore_experiment_runs(model_id, created_at DESC);
+        """
+    )
+
+
+def _migrate_patchcore_sample_event_types(connection: sqlite3.Connection) -> None:
+    """Expand the audit event constraint while preserving existing event rows."""
+    row = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='patchcore_sample_events'"
+    ).fetchone()
+    if not row or all(event in str(row[0] or "") for event in ("SAMPLE_RESTORED_AFTER_ROUTING_FIX", "REREVIEW_REQUESTED")):
+        return
+    connection.executescript(
+        """
+        DROP INDEX IF EXISTS idx_patchcore_sample_events_created;
+        ALTER TABLE patchcore_sample_events RENAME TO patchcore_sample_events_legacy;
+        CREATE TABLE patchcore_sample_events (
+            event_id TEXT PRIMARY KEY,
+            sample_id TEXT NOT NULL,
+            event_type TEXT NOT NULL CHECK (event_type IN ('SAMPLE_UPLOADED', 'QUALITY_CHECKED', 'REVIEW_STARTED', 'LABELED_GOOD', 'LABELED_ANOMALY', 'LABELED_UNCERTAIN', 'SAMPLE_EXCLUDED', 'SAMPLE_ARCHIVED', 'SAMPLE_RESTORED_AFTER_ROUTING_FIX', 'REREVIEW_REQUESTED')),
+            from_status TEXT,
+            to_status TEXT,
+            actor_id TEXT,
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY(sample_id) REFERENCES patchcore_samples(sample_id)
+        );
+        INSERT INTO patchcore_sample_events (
+            event_id, sample_id, event_type, from_status, to_status, actor_id, payload_json, created_at
+        )
+        SELECT event_id, sample_id, event_type, from_status, to_status, actor_id, payload_json, created_at
+        FROM patchcore_sample_events_legacy;
+        DROP TABLE patchcore_sample_events_legacy;
+        CREATE INDEX idx_patchcore_sample_events_created
+            ON patchcore_sample_events(sample_id, created_at, event_id);
+        """
+    )
+
+
+def _add_column_if_missing(
+    connection: sqlite3.Connection,
+    table: str,
+    existing_columns: set[str],
+    column: str,
+    declaration: str,
+) -> None:
+    """Apply one explicit additive migration and surface failures."""
+    if column in existing_columns:
+        return
+    try:
+        connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+    except sqlite3.Error:
+        LOGGER.exception("SQLite migration failed table=%s column=%s", table, column)
+        raise
+    LOGGER.info("SQLite migration applied table=%s column=%s", table, column)
 
 
 def _retired_model_ids() -> tuple[str, ...]:

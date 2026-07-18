@@ -1,0 +1,46 @@
+assessment_version: "1.0"
+config_version: "1.0"
+detection:
+  low_confidence_threshold: 0.50
+  severe_low_confidence_threshold: 0.30
+  allowed_missing_count: 1
+  allowed_missing_ratio: 0.25
+  low_confidence_action: caution
+  severe_low_confidence_action: review
+  excessive_missing_action: review
+  tolerated_missing_action: caution
+  no_detections_action: caution
+quality:
+  pass_score: 100.0
+  warning_score: 70.0
+  reject_action: block
+  warning_action: caution
+segmentation:
+  succeeded_validated_score: 100.0
+  succeeded_provisional_score: 70.0
+  not_executed_score: 50.0
+  failed_action: review
+  not_executed_action: caution
+  provisional_action: caution
+model_availability:
+  detection_failed_action: block
+  detection_unavailable_action: block
+  detection_not_executed_action: block
+risk:
+  review_required_action: review
+  high_level: high
+anomaly:
+  not_executed_action: none
+weights:
+  detection_confidence: 0.45
+  image_quality: 0.20
+  segmentation_evidence: 0.10
+  model_availability: 0.20
+  risk_signal: 0.05
+  anomaly_evidence: 0.0
+priority:
+  block: urgent
+  severe_low_confidence: high
+  risk_review_required: high
+  high_risk_with_review: high
+  default_review: medium

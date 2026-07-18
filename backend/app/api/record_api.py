@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from backend.app.schemas.response import InspectionResultApiResponse
 from backend.app.services import record_service
+from backend.app.services.result_normalizer import inspection_result_to_public_dict
 from backend.app.utils.response import error_response, success_response
 
 
@@ -130,6 +132,17 @@ def delete_record(record_id: str) -> dict:
     if result["failed_records"]:
         return error_response("识别产物删除失败，数据库记录未移除。", result, status_code=409)
     return success_response(result, "识别记录已永久删除。")
+
+
+@router.get("/{record_id}/inspection-result", response_model=InspectionResultApiResponse)
+def get_inspection_result(record_id: str) -> dict:
+    try:
+        result = record_service.get_inspection_result_v1(record_id)
+    except record_service.InspectionResultReadError as exc:
+        return error_response(str(exc), status_code=422)
+    if result is None:
+        return error_response("识别记录不存在。", status_code=404)
+    return success_response(inspection_result_to_public_dict(result), "版本化检测结果。")
 
 
 @router.get("/{record_id}")

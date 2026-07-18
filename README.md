@@ -17,6 +17,10 @@ GC10-DET 类别固定为：`punching_hole`、`welding_line`、`crescent_gap`、`
 
 ## 启动
 
+Windows推荐直接双击项目根目录的`启动MaterialInspect平台.cmd`，或使用桌面上的“启动MaterialInspect平台”快捷方式。脚本会检查端口、启动缺失的前后端服务、等待服务就绪并自动打开`http://127.0.0.1:5173/`；重复双击不会重复启动服务。运行日志保存在`runtime/logs/`。
+
+也可以分别手工启动：
+
 ```powershell
 pip install -r requirements.txt
 python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
@@ -132,6 +136,8 @@ python scripts/evaluate_yolo.py
 ```
 
 训练脚本保留但本阶段不执行。新候选模型必须通过验证集、测试集和部署门禁，不能覆盖当前基线。
+
+质量评估升级说明：[ImageQualityEvaluatorV1 影子接入与回滚](docs/image_quality_shadow_integration_v1.md)、[有限技术阻断策略](docs/image_quality_technical_enforcement_v1.md)。
 
 ## 后续路线
 

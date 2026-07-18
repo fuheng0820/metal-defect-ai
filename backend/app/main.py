@@ -6,6 +6,7 @@ import logging
 import os
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -13,16 +14,27 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.app.api import (
+    agent_api,
+    agent_context_api,
+    case_candidate_api,
     dataset_api,
     evaluation_api,
+    formal_case_api,
+    image_quality_api,
     inference_api,
     model_api,
+    model_release_api,
+    patchcore_experiment_api,
+    patchcore_sample_api,
     record_api,
+    review_api,
     report_api,
     system_api,
+    training_api,
     upload_api,
 )
 from backend.app.database.sqlite import initialize_database
+from backend.app.services import model_release_service
 from backend.app.utils.paths import STORAGE_DIR, ensure_storage_dirs
 
 
@@ -49,7 +61,24 @@ def create_app() -> FastAPI:
     async def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
         return JSONResponse(
             status_code=422,
-            content={"success": False, "message": "请求参数不合法。", "data": {"details": exc.errors()}},
+            content={"success": False, "message": "请求参数不合法。", "data": {"details": jsonable_encoder(exc.errors())}},
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def safe_validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        """Do not echo rejected secrets, raw contexts, or paths in 422 responses."""
+        safe_details = [
+            {key: item.get(key) for key in ("type", "loc", "msg") if key in item}
+            for item in exc.errors()
+        ]
+        data: dict[str, object] = {"details": jsonable_encoder(safe_details)}
+        if request.url.path.startswith("/api/training"):
+            data["error_code"] = "TRAINING_CONFIG_INVALID"
+        elif request.url.path.startswith(("/api/evaluations","/api/model-candidates")):
+            data["error_code"] = "EVALUATION_CONFIG_INVALID"
+        return JSONResponse(
+            status_code=422,
+            content={"success": False, "message": "请求参数不合法。", "data": data},
         )
 
     @app.exception_handler(StarletteHTTPException)
@@ -69,15 +98,29 @@ def create_app() -> FastAPI:
     def startup() -> None:
         ensure_storage_dirs()
         initialize_database()
+        recovery = model_release_service.startup_recovery()
+        if recovery["failed"]:
+            LOGGER.error("Model release startup recovery left unavailable slots: %s", recovery["failed"])
 
     app.include_router(upload_api.router)
+    app.include_router(agent_api.router)
+    app.include_router(agent_context_api.router)
     app.include_router(inference_api.router)
     app.include_router(dataset_api.router)
+    app.include_router(dataset_api.version_router)
     app.include_router(model_api.router)
+    app.include_router(model_release_api.router)
+    app.include_router(patchcore_experiment_api.router)
+    app.include_router(patchcore_sample_api.router)
     app.include_router(evaluation_api.router)
+    app.include_router(image_quality_api.router)
     app.include_router(record_api.router)
+    app.include_router(review_api.router)
+    app.include_router(case_candidate_api.router)
+    app.include_router(formal_case_api.router)
     app.include_router(report_api.router)
     app.include_router(system_api.router)
+    app.include_router(training_api.router)
 
     # Models, datasets, and the SQLite database remain private on disk. Only
     # user-facing artifacts are mounted as static files.

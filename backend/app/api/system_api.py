@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import APIRouter
 
-from backend.app.services import record_service
+from backend.app.services import anomaly_service, image_quality_runtime, record_service
+from backend.app.training import control_plane
 from backend.app.utils.response import success_response
 from ai_engine.detection.yolo_detector import get_yolo_status
 from src.services.segmentation_service import get_segmentation_model_status
@@ -34,9 +37,32 @@ def health() -> dict:
                 "available": bool(segmenter_status.get("implementation_ready")),
                 "reason": segmenter_status.get("reason"),
             },
+            "patchcore": anomaly_service.runtime_health(),
+            "image_quality_v1": image_quality_runtime.runtime_health(),
+            "training_worker": control_plane.health_summary(),
         },
         "系统健康状态。",
     )
+
+
+@router.get("/demo-status")
+def demo_status() -> dict:
+    """Expose read-only local demo state; lifecycle changes stay in the startup script."""
+    from scripts.demo_session import status
+
+    state = status()
+    assets = state.get("assets") or {}
+    public_state = {
+        "session_id": state.get("session_id"),
+        "status": state.get("status"),
+        "started_at": state.get("started_at"),
+        "ended_at": state.get("ended_at"),
+        "created_counts": state.get("created_counts") or {},
+        "demo_images": {key: Path(str(value)).name if value else None for key, value in assets.items()},
+        "boundary": state.get("boundary"),
+        "cleanup_completed": state.get("status") == "cleaned",
+    }
+    return success_response(public_state, "比赛演示会话状态。")
 
 
 @router.get("/dashboard")

@@ -1,0 +1,47 @@
+config_version: "1.0"
+manifest_schema_version: "1.0"
+quality_config_version: "1.0"
+reviewer_policy: whole_image_manual_normal_v1
+readiness:
+  minimum_train_good: 50
+  minimum_validation_good: 20
+  minimum_validation_anomaly: 20
+  minimum_test_good: 20
+  minimum_test_anomaly: 20
+  minimum_source_groups: 2
+  maximum_missing_metadata_ratio: 0.10
+split:
+  train_ratio: 0.70
+  validation_ratio: 0.15
+  test_ratio: 0.15
+  random_seed: 42
+deduplication:
+  perceptual_hash_enabled: true
+  perceptual_hash_size: 8
+  maximum_hamming_distance: 4
+policy:
+  accepted_review_statuses: [confirmed, approved]
+  accepted_source_types:
+    - manually_verified_normal
+    - manually_verified_anomaly
+    - production_unreviewed
+    - public_dataset
+    - synthetic_test
+    - legacy_unknown
+  result_asset_roles:
+    - result_overlay
+    - segmentation_mask
+    - visualization_heatmap
+    - anomaly_heatmap
+  suspicious_filename_tokens:
+    - overlay
+    - annotated
+    - prediction
+    - segmentation_mask
+    - anomaly_heatmap
+    - visualization_heatmap
+license_defaults:
+  status: license_unknown
+  competition_display: unknown
+  redistribution: unknown
+  commercial_use: unknown

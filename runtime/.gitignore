@@ -3,6 +3,11 @@ uploads/*
 predictions/*
 reports/*
 history/*
+logs/*
+acceptance/*
+image_quality_audit/*
+demo_session.json
+platform_processes.json
 
 !uploads/.gitkeep
 !predictions/.gitkeep

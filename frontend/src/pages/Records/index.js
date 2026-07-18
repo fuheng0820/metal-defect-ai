@@ -146,7 +146,7 @@ function renderRecordList(root, state) {
     <td>${escapeHtml(record.model_name)}</td>
     <td>${batchLink(record)}</td>
     <td>${escapeHtml(record.created_at)}</td>
-    <td class="row-actions"><a class="text-link" href="${escapeHtml(assetUrl(record.report_url))}" target="_blank" rel="noreferrer">报告</a><button class="secondary compact" type="button" data-hard-case="${escapeHtml(record.record_id)}">回流</button><button class="danger-outline" type="button" data-delete-record="${escapeHtml(record.record_id)}">删除</button></td>
+    <td class="row-actions"><a class="text-link assistant-entry-link" href="#/Assistant?record_id=${encodeURIComponent(record.record_id)}">AI分析</a><a class="text-link" href="${escapeHtml(assetUrl(record.report_url))}" target="_blank" rel="noreferrer">报告</a><button class="secondary compact" type="button" data-hard-case="${escapeHtml(record.record_id)}">回流</button><button class="danger-outline" type="button" data-delete-record="${escapeHtml(record.record_id)}">删除</button></td>
   </tr>`).join("");
   root.querySelector("#record-table").innerHTML = `<div class="table-wrap"><table>
     <thead><tr><th><input id="select-page-records" type="checkbox" aria-label="选择当前页" ${items.length && items.every((item) => state.selectedIds.has(item.record_id)) ? "checked" : ""} /></th><th>记录编号</th><th>图片</th><th>缺陷</th><th>风险</th><th>模型</th><th>批次</th><th>检测时间</th><th>操作</th></tr></thead>

@@ -4,7 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "python -m http.server 5173 -d ."
+    "dev": "python ../scripts/serve_frontend.py --host 127.0.0.1 --port 5173 --directory ."
   }
 }
-

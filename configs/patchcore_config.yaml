@@ -1,0 +1,18 @@
+config_version: "1.0"
+artifact_version: patchcore-baseline-v1
+backbone: resnet18
+pretrained_weights: IMAGENET1K_V1
+feature_layers: [layer2, layer3]
+input_size: 256
+normalization:
+  mean: [0.485, 0.456, 0.406]
+  std: [0.229, 0.224, 0.225]
+coreset_sampling_ratio: 0.1
+nearest_neighbors: 1
+batch_size: 8
+device: auto
+random_seed: 42
+gaussian_sigma: 4.0
+image_score_method: max_patch_distance
+minimum_image_size: 32
+distance_chunk_size: 2048
